@@ -1,0 +1,306 @@
+---
+title: "HEV IgG Avidity: Supplementary Material"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-tools: true
+    code-fold: true
+    embed-resources: true
+editor: visual
+engine: knitr
+execute:
+  warning: false
+  message: false
+---
+
+```{=html}
+<!--
+================================================================================
+  supplement.qmd  —  Supplementary material for the HEV avidity paper
+
+  Shares the same standalone pipeline as paper_results.qmd:
+     00_prep.R    -> dat, tab1_dat
+     01_models.R  -> weights, analytic, threshold_sweep, altcause_*, ...
+     03_dag.R     -> hev_dag, dag_checks, dag_figure (dagitty + ggdag)
+     02_figures.R -> fig_immune_landscape, mfi_vl (+ other figure objects)
+
+
+  Render from RStudio, or CLI with a UTF-8 locale + the RStudio-bundled quarto:
+    LANG=en_US.UTF-8 PATH="/Applications/RStudio.app/Contents/Resources/app/quarto/bin:$PATH" \
+      quarto render R/final_paper/supplement.qmd
+================================================================================
+-->
+```
+
+```{r setup}
+
+#| include: false
+
+.quiet_models <- TRUE
+source(here::here("R/final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
+source(here::here("R/final_paper/01_models.R"))  # weights, analytic, threshold_sweep, altcause_*
+source(here::here("R/final_paper/03_dag.R"))     # hev_dag, dag_checks, dag_figure
+source(here::here("R/final_paper/02_figures.R")) # fig_immune_landscape, mfi_vl
+
+suppressPackageStartupMessages({
+  library(tidyverse); library(table1); library(flextable); library(officer)
+  library(survey); library(splines); library(lme4); library(scales)
+})
+
+outdir <- here::here("R/final_paper/outputs")
+dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
+
+```
+
+# Supplementary Figure: Avidity assay quality check
+
+Wantai anti-HEV IgG ELISA run with a 5M urea wash (blue) or plain wash buffer only (black) before adding serial serum dilutions, to test whether urea treatment affects antigen binding to the plate or antigen conformation. Optical density values are similar between treated and untreated samples, indicating no effect of urea on the antigen.
+
+```{r figure-s1}
+#| include: false
+
+file.copy(here::here("R/final_paper/figures/figure_S1.svg"),
+          file.path(outdir, "figure_S1.svg"), overwrite = TRUE)
+```
+
+![](figures/figure_S1.svg){fig-align="center" width="80%"}
+
+# Supplementary Figure & Table: Causal structure and identification
+
+The estimand is the total effect of prior HEV infection on the **observed outcome; an ascertained (PCR/IgM-confirmed) case**. Prior infection is unobserved, though measured avidity may be a specific, but insensitive marker. The outcome we can measure is an *ascertained case*, not the true current infection. Prior immunity is on the causal path to ascertainment, since it clears virus, so we split the two.
+
+The figure shows the assumed structure while the table gives the d-separation results (computed with `dagitty`).
+
+```{r dag-figure, fig.width=9.5, fig.height=6}
+
+dag_figure
+
+```
+
+**Figure: Causal structure and identification.** Triangular/grey nodes denote unobserved variables. Gold nodes are the estimand endpoints: prior HEV infection (exposure) and the ascertained case (observed outcome). Measured avidity (blue) is a specific but only moderately sensitive marker of prior infection; the current infection has no arrow into it (red, dotted, no arrowhead) because secondary antibody responses are memory-derived and of high avidity, so a current infection does not lower the measured avidity index — i.e. measured avidity is not a descendant of the outcome and exposure misclassification is non-differential. Prior immunity reaches the ascertained case by two routes that cannot be separated observationally: a **protection** route (prior → current infection → case) and a **detection** route (prior → case), the latter because immunity clears viremia so a true reinfection is less often PCR/IgM-detected. Age is the only measured common cause of prior and current infection; adjusting for it blocks all back-door paths.
+
+```{r dag-checks}
+
+ft_dag <- flextable(dag_checks) |> theme_booktabs() |> bold(part = "header") |>
+  width(j = 1, width = 2.5) |> width(j = 2, width = 1.5) |> width(j = 3, width = 3.4) |>
+  set_caption("Supplementary Table. Sufficient adjustment sets by estimand") |>
+  add_footer_lines("Prior infection is unobserved; measured avidity is its marker. Measured avidity is not a descendant of the outcome (no current-infection → avidity edge), so exposure misclassification is non-differential. The avidity → case effect is not identified (the unobserved prior infection confounds it). The prior-infection → case effect is identified by {age}, but is a total effect on detected disease that conflates protection with detection. Sufficient adjustment sets verified by d-seperation in daggity. ") |>
+  italic(part = "footer") |> autofit()
+save_as_docx(ft_dag, path = file.path(outdir, "supp_dag_checks.docx"))
+ft_dag
+
+```
+
+# Supplementary Figure: Flow of patient enrollment and derivation of the avidity-tested subset and analytic population
+
+<!-- caption text to be added -->
+
+```{r flow-avidity}
+#| include: false
+
+file.copy(here::here("R/final_paper/figures/flow_avidity.png"),
+          file.path(outdir, "flow_avidity.png"), overwrite = TRUE)
+```
+
+![](figures/flow_avidity.png){fig-align="center" width="100%"}
+
+# Supplementary Table: Characteristics of anti-HEV IgG-positive participants with available baseline avidity
+
+Participants with a measured baseline avidity, classified by case status and baseline avidity level (high/low).
+
+```{r nested-table}
+
+tab_new_nested <- tab1_dat %>%
+  filter(baseline_igg_result == "Positive",
+         !is.na(high_avidity_baseline)) %>%
+  mutate(
+    case = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+    high_avidity_baseline = forcats::fct_relevel(high_avidity_baseline, "High", "Low"),
+    doses_cat = case_when(doses_effective < 1 ~ "0", doses_effective == 1 ~ "1",
+                          doses_effective >= 2 ~ "≥2") |> factor(levels = c("0", "1", "≥2")),
+    doses_cat       = setLabel(doses_cat, "Effective vaccine doses"),
+    delay_bin       = setLabel(delay_bin, "Days from symptom onset"),
+    logmean_mfi_t1  = setLabel(logmean_mfi_t1, "Baseline anti-HEV (log10 MFI)"),
+    avidity_mean_v1 = setLabel(avidity_mean_v1, "Baseline anti-HEV IgG avidity index (%)"))
+
+new_nested_table <- table1(~ age + id_sex + delay_bin + doses_cat +
+                             pcr_pos_any + baseline_igm_result + logmean_mfi_t1 + avidity_mean_v1 +
+                             case_altresult + case_bilirb | case + high_avidity_baseline,
+                           data = tab_new_nested,
+                           overall = FALSE,
+                           render.continuous = c("Mean (SD)" = "Mean (SD)",
+                                                 "Median [IQR]" = "Median [Q1, Q3]"),
+                           footnote = paste0("Characteristics of anti-HEV IgG positive study participants with available blood samples for avidity testing (N = 366), stratified by case status and IgG avidity category. Continuous variables are summarized as mean (SD) and median [IQR], and categorical variables as n (%). Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]."))
+
+new_nested_table <- t1flex(new_nested_table) |>
+  flextable::set_caption("Supplementary Table. Characteristics of anti-HEV IgG-positive participants with available blood samples for avidity testing (n = 366)")
+save_as_docx(new_nested_table, path = file.path(outdir, "case_by_baseline_avidity.docx"))
+new_nested_table
+
+```
+
+# Supplementary Figure: Seroprevalence by age among test-negatives
+
+Seroprevalence and mature immunity rise with age, therefore the susceptible fraction is concentrated in the young. Mature immunity is weighted for the age-stratified sampling; the susceptible band is 1 − mature.
+
+```{r immune-landscape, fig.width=7, fig.height=5}
+
+fig_immune_landscape
+
+```
+
+Across all ages, an estimated **`r round(100 * m_overall)`%** of test-negative participants had mature immunity (dashed line). This overall figure combines the age bands rather than averaging the bars directly. Since avidity was measured on a subset of test-negative IgG-positive samples, each bar is first weighted to represent all IgG-positives in that age band. The bars are then combined in proportion to how many test-negatives fall in each band, so age groups count according to their real size in the sample.
+
+# Supplementary Figure: Avidity maturation over time
+
+```{r maturation-fig, fig.width=8, fig.height=6}
+
+mat_long <- tab1_dat %>%
+  filter(case == "HEV-Confirmed Case", high_avidity_baseline == "Low", !is.na(avidity_mean_v2)) %>%
+  pivot_longer(c(avidity_mean_v1, avidity_mean_v2), names_to = "visit", values_to = "ai") %>%
+  filter(!is.na(ai)) %>%
+  mutate(days = as.numeric(case_when(
+           visit == "avidity_mean_v1" ~ delay_to_care,   # baseline − onset (days)
+           visit == "avidity_mean_v2" ~ delay_to_fup)),  # follow-up − onset (days)
+         Visit = recode(visit, avidity_mean_v1 = "Baseline", avidity_mean_v2 = "Follow-up")) %>%
+  filter(!is.na(days), days >= 1, ai <= 100)
+
+fit_mat  <- lmer(ai ~ log(days) + (1 | pat_id), data = mat_long)
+bm       <- fixef(fit_mat)
+grid_mat <- tibble(days = seq(min(mat_long$days), max(mat_long$days), length = 200)) %>%
+  mutate(fit = bm[1] + bm["log(days)"] * log(days))
+
+# values reported inline in the caption below (computed here, not hard-coded)
+s6_paired <- tab1_dat %>% filter(case == "HEV-Confirmed Case",
+                                 !is.na(avidity_mean_v1), !is.na(avidity_mean_v2))
+s6_n      <- nrow(s6_paired)
+s6_nhigh  <- sum(s6_paired$high_avidity_baseline == "High")
+s6_med    <- round(median(s6_paired$delay_to_fup))
+s6_rng    <- range(s6_paired$delay_to_fup)
+s6_sp     <- cor.test(s6_paired$avidity_mean_v2, s6_paired$delay_to_fup,
+                      method = "spearman", exact = FALSE)
+s6_ai     <- function(d) round(bm[1] + bm["log(days)"] * log(d))
+s6_bands  <- tab1_dat %>%
+  filter(case == "HEV-Confirmed Case", high_avidity_baseline == "Low", !is.na(avidity_mean_v2)) %>%
+  mutate(band = cut(delay_to_fup, c(0, 60, 120, 400))) %>%
+  filter(!is.na(band)) %>% group_by(band) %>%
+  summarize(n = n(), high = sum(avidity_mean_v2 >= 50), .groups = "drop")
+s6_pct    <- function(i) round(100 * s6_bands$high[i] / s6_bands$n[i])
+
+fig_mat <- ggplot(mat_long, aes(days, ai)) +
+  geom_hline(yintercept = 50, linetype = 2, colour = "grey70") +
+  geom_line(aes(group = pat_id), colour = alpha("grey60", 0.5)) +
+  geom_point(aes(colour = Visit), size = 2, alpha = 0.8) +
+  geom_line(data = grid_mat, aes(days, fit), colour = "#BB3E03", linewidth = 1) +
+  scale_colour_manual(values = c("Baseline" = "dodgerblue3", "Follow-up" = "firebrick2"), name = NULL) +
+  scale_y_continuous(limits = c(0, 100)) +
+  labs(x = "Days since symptom onset", y = "IgG avidity index (%)") +
+  theme_bw() + theme(legend.position = "top")
+ggsave(file.path(outdir, "fig_avidity_over_time.png"), fig_mat, width = 8, height = 6, dpi = 300)
+fig_mat
+
+```
+
+**Figure: Avidity maturation over time.** Paired baseline and follow-up sera were available for `r s6_n` confirmed cases, but follow-up sampling spanned a wide window (median `r s6_med` days since onset, range `r s6_rng[1]`–`r s6_rng[2]`), and follow-up avidity depended strongly on this timing (Spearman ρ = `r round(s6_sp$estimate, 2)`, `r fmt_p(s6_sp$p.value)`). A single paired comparison therefore understates maturation. Modelling avidity over time among primary infections (low baseline avidity; mixed model fit with lme4, avidity \~ log\[days since onset\], per-patient random intercept), avidity gradually increased with a predicted mean of `r s6_ai(30)`% at 30 days, `r s6_ai(90)`% at 90 days, and \~`r s6_ai(180)`% at \~180 days, indicating that maturation to high avidity typically takes months. Accordingly, the fraction reaching high avidity by follow-up was almost entirely a function of when the follow-up occurred: `r s6_pct(1)`% (`r s6_bands$high[1]`/`r s6_bands$n[1]`) among those sampled within 60 days of onset, `r s6_pct(2)`% (`r s6_bands$high[2]`/`r s6_bands$n[2]`) at 61–120 days, and `r s6_pct(3)`% (`r s6_bands$high[3]`/`r s6_bands$n[3]`) beyond 120 days. All `r s6_nhigh` cases with high baseline avidity (reinfections) remained high.
+
+# Supplementary Table: Protection from prior mature immunity, by model specification
+
+The primary weighted, spline-adjusted estimate alongside unweighted and linear-age sensitivities, plus a case-definition sensitivity restricting cases to PCR-confirmed only. Unweighted specifications are more conservative (weighting corrects the undersampling of high-avidity test-negatives).
+
+```{r protection}
+
+protect_tab <- protection_specs |>
+  transmute(Model = model,
+            `aOR (95% CI)` = sprintf("%.3f (%.3f–%.3f)", OR, OR_lo, OR_hi),
+            `Protection (95% CI)` = sprintf("%.0f%% (%.0f–%.0f%%)", 100 * protection, 100 * prot_lo, 100 * prot_hi),
+            `p` = ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+ft_protect <- flextable(protect_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2:4, align = "center", part = "all") |>
+  set_caption("Supplementary Table S7. Protection from prior mature immunity against confirmed HEV disease, by model specification") |>
+  add_footer_lines("Logistic regression in unvaccinated participants presenting within 30 days of onset. Exposure: mature IgG (avidity ≥50%) vs no evidence of prior immunity (IgG-negative, or IgG-positive with avidity <50%). Adjusted for age (natural cubic spline, 3 df, except the linear-age row), sex, and delay to care. The weighted model applies inverse-sampling weights for the subsampled IgG-positive test-negatives and is the primary estimate. All specifications are fit under a common survey design (svyglm), so 95% CIs are design-based Wald intervals throughout; the unweighted rows use unit weights. The final row is a case-definition sensitivity restricting cases to PCR-confirmed only (test-negatives unchanged): protection rises to ~98%, so the primary estimate is not driven by IgM-only case ascertainment.") |>
+  italic(part = "footer") |> autofit()
+save_as_docx(ft_protect, path = file.path(outdir, "table_protection.docx"))
+ft_protect
+
+```
+
+# Supplementary Table: Protection across avidity thresholds
+
+```{r threshold-sweep}
+
+sweep_tab <- threshold_sweep |>
+  transmute(`Avidity cutoff (%)` = cutoff, `High-avidity n` = n_high,
+            `Protection (95% CI)` = ifelse(is.na(protection), "—",
+              sprintf("%.0f%% (%.0f–%.0f%%)", 100 * protection, 100 * prot_lo, 100 * prot_hi)))
+ft_sweep <- flextable(sweep_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2:3, align = "center", part = "all") |>
+  set_caption("Supplementary Table. Protection estimates across avidity thresholds (weighted, spline-adjusted)") |>
+  italic(part = "footer") |> autofit()
+save_as_docx(ft_sweep, path = file.path(outdir, "supp_threshold_sweep.docx"))
+ft_sweep
+
+```
+
+Each row is a separate weighted, spline-adjusted model at a different avidity cutoff. The population is fixed; only the high/low classification moves, so the reference group changes at every step. Therefore, this illustrates threshold robustness, not a dose-response. In the weighted analysis, protection is high across every threshold (82-95% from a 15% to a 90% cutoff), peaking near the pre-specified 50% cutoff, so the finding does not depend on the threshold.
+
+# Supplementary Figure: Anti-HEV IgG levels (Luminex MFI) and viral load
+
+```{r mfi-vl, fig.width=8.2, fig.height=6}
+
+mfi_vl
+
+```
+
+**Figure: Anti-HEV IgG levels (Luminex MFI) and viral load.** Points represent unvaccinated confirmed HEV cases, with symbols and colors indicating where each sample fell relative to its plate’s standard-curve linear range: within range (green circles) or above the upper limit of quantification (\>ULOQ; open orange triangles). No sample fell below the lower limit of quantification. Two LOESS fits summarize the relationship between baseline anti-HEV IgG levels (Luminex median fluorescence intensity (MFI)) and viral load: across all cases (black solid) and restricted to within-range cases (green-dashed). Both fits closely overlap and indicate no association between IgG and viral load.
+
+# Supplementary Tables: Alternative jaundice causes and sensitivity
+
+A high-avidity "confirmed" case may not necessarily represent HEV-caused disease. In a previously immune person, an ascertained case can be ambiguous in two ways: an IgM-only case may reflect persisting or old IgM while the jaundice is another cause; and a PCR-positive case may reflect incidental low-level shedding - a trace of HEV RNA with no biochemical hepatitis - while the jaundice is another cause. Given that both routes would inflate the reinfection fraction and bias protection toward the null, we performed sensitivity analysis on the direction of the main findings.
+
+## Distribution of competing causes
+
+Among confirmed cases with a measured avidity, we recorded a competing cause of jaundice (positive malaria RDT, HBsAg, or HAV/HBV PCR). High-avidity cases are about twice as likely to carry a competing cause, in both the IgM-only and PCR-positive strata.
+
+```{r altcause-table}
+
+altcause_tab <- altcause_summary |>
+  transmute(`Infection status` = inf, Avidity = avidity, n = n,
+            `Malaria RDT+` = sprintf("%d (%.0f%%)", malaria, 100 * malaria / n),
+            `HBsAg+`       = sprintf("%d (%.0f%%)", hbsag,   100 * hbsag / n),
+            `HAV/HBV PCR+` = sprintf("%d (%.0f%%)", hav_pcr + hbv_pcr, 100 * (hav_pcr + hbv_pcr) / n),
+            `Any competing cause` = sprintf("%d (%.0f%%)", any_other, 100 * any_other / n),
+            `Median log10 VL` = ifelse(is.nan(med_log10_vl), "—", sprintf("%.1f", med_log10_vl)),
+            `Median ALT` = ifelse(is.nan(med_alt), "—", sprintf("%.0f", med_alt)))
+
+ft_alt <- flextable(altcause_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 3:9, align = "center", part = "all") |>
+  set_caption("Supplementary Table. Competing jaundice causes among confirmed cases, by infection status and avidity") |>
+  add_footer_lines(sprintf("Any competing cause = positive malaria RDT, HBsAg, or HAV/HBV PCR. Any competing cause by avidity (all confirmed cases): Fisher OR %.2f (95%% CI %.2f–%.2f), %s. Median viral load (log10 IU/mL) and ALT (U/L) among cases with a measurement.",
+                           altcause_fisher$estimate, altcause_fisher$conf.int[1], altcause_fisher$conf.int[2],
+                           fmt_p(altcause_fisher$p.value))) |>
+  italic(part = "footer") |> autofit()
+save_as_docx(ft_alt, path = file.path(outdir, "supp_altcause_distribution.docx"))
+ft_alt
+
+```
+
+## Sensitivity of the main estimates
+
+To test whether our original estimates could be an artifact of non-HEV jaundice being counted as HEV disease, we re-estimated protection accounting for potential alternative causes of jaundice. For each “potential-alt-cause” set and handling combination, we refit the primary model unchanged, redefining confirmed cases and test-negatives accordingly. Individuals in each set were classified in two ways, excluded (dropped) or treated as test-negative (reclassified as controls). Confirmed cases reclassified to the test-negative group were unweighted as they were not part of the IgG-positive control subsampling frame; all other test-negatives remained unchanged. We also refit a model with the case group restricted to PCR-confirmed cases (excluding IgM-only cases) as a separate case-definition check. Protection remained between 95% and 98% across all sets and handlings, indicating the estimate is not driven by potential competing causes and is robust to a stricter case definition.
+
+```{r altcause-protection}
+prot_tab <- altcause_sensitivity |>
+  transmute(`Potential-alt-cause set` = set, Handling = handling,
+            `Cases (n)` = n_case,
+            `Protection (95% CI)` = sprintf("%.0f%% (%.0f–%.0f%%)", 100 * protection, 100 * prot_lo, 100 * prot_hi),
+            `aOR (95% CI)` = sprintf("%.3f (%.3f–%.3f)", OR, OR_lo, OR_hi))
+ft_prot <- flextable(prot_tab) |> theme_booktabs() |> bold(part = "header") |>
+  merge_v(j = "Potential-alt-cause set") |> valign(j = 1, valign = "top") |>
+  align(j = 3:5, align = "center", part = "all") |>
+  set_caption("Supplementary Table. Protection (1 − adjusted OR) under two handlings of potential-alt-cause cases") |>
+  add_footer_lines("Weighted, spline-adjusted logistic model (unvaccinated, delay < 30 days), as in the primary analysis. 'Excluded' drops the cases; 'Treated as test-negative' reclassifies them as controls. Test-negatives are otherwise unchanged; reclassified controls enter unweighted (they were not part of the IgG-positive control subsampling frame). Restrict-to-PCR-confirmed shown for reference.") |>
+  italic(part = "footer") |> autofit()
+save_as_docx(ft_prot, path = file.path(outdir, "supp_altcause_sensitivity.docx"))
+ft_prot
+```

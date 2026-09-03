@@ -1,0 +1,10 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+.Rproj
+.DS_Store
+**/.DS_Store
+.rds
+outputs/
+.html

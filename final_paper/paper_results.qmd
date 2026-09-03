@@ -1,0 +1,382 @@
+---
+title: "HEV IgG Avidity: Manuscript Analyses"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-tools: true
+    code-fold: true
+    embed-resources: true
+editor: visual
+engine: knitr
+execute:
+  warning: false
+  message: false
+---
+
+```{=html}
+<!--
+================================================================================
+  paper_results.qmd: manuscript analyses
+
+  Estimand: exposure = PRIOR INFECTION; avidity = a MARKER of of prior infection. 
+  This decides the reference group (pooled IgG-negative + IgG-positive low-avidity).
+
+  Render from RStudio, or CLI with a UTF-8 locale + the RStudio-bundled quarto:
+    LANG=en_US.UTF-8 PATH="/Applications/RStudio.app/Contents/Resources/app/quarto/bin:$PATH" \
+      quarto render R/final_paper/paper_results.qmd
+================================================================================
+-->
+```
+
+```{r setup}
+#| include: false
+
+.quiet_models <- TRUE                            # suppress the console echo in 01_models.R
+source(here::here("R/final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
+source(here::here("R/final_paper/01_models.R"))  # weights + models (adds `w` to dat/tab1_dat)
+source(here::here("R/final_paper/02_figures.R")) # figure_1 (+ supplement figure objects)
+
+suppressPackageStartupMessages({
+  library(tidyverse); library(table1); library(flextable); library(officer)
+  library(cowplot); library(scales); library(lme4)
+})
+outdir <- here::here("R/final_paper/outputs")
+dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
+
+```
+
+# Study Population
+
+```{r population}
+
+n_total   <- nrow(dat)
+n_igg_pos <- sum(dat$baseline_igg_result == "Positive", na.rm = TRUE)
+n_igg_neg <- sum(dat$baseline_igg_result == "Negative", na.rm = TRUE)
+n_igg_ind <- sum(dat$baseline_igg_result == "Indeterminate", na.rm = TRUE)
+n_avid    <- nrow(tab1_dat)
+
+cat(sprintf("Enrolled with a baseline IgG result: %d\n", n_total))
+cat(sprintf("  IgG-positive: %d   IgG-negative: %d   IgG-indeterminate: %d (excluded)\n",
+            n_igg_pos, n_igg_neg, n_igg_ind))
+cat(sprintf("Avidity-TESTED subset (IgG+ with a valid AI): %d\n", n_avid))
+cat(sprintf("ANALYTIC population for protection models (observed exposure,\n  unvaccinated, delay 0-30 d): %d (%d cases, %d test-negatives)\n",
+            nrow(analytic), sum(analytic$is_case == 1), sum(analytic$is_case == 0)))
+
+```
+
+**Note:**
+
+-   avidity-tested subset (IgG+ only, N=366) is NOT the analytic population;
+
+-   IgG-negatives ENTER the protection models as 'no detectable mature antibody;
+
+-   reference group is pooled: IgG-negative OR (IgG-positive AND AI \< 50%).
+
+# Table 1: Study Population
+
+All 1007 enrolled, columns = case status, with two-group tests (cases vs test-negatives).
+
+```{r table1}
+
+fmt_med <- function(x, d = 1) { q <- quantile(x, c(.5, .25, .75), na.rm = TRUE)
+  sprintf(paste0("%.", d, "f [%.", d, "f, %.", d, "f]"), q[1], q[2], q[3]) }
+fmt_np   <- function(n, N) sprintf("%d (%.1f)", n, 100 * n / N)
+wilcox_p <- function(x, g) tryCatch(wilcox.test(x ~ g)$p.value, error = function(e) NA_real_)
+fisher_p <- function(v, g) { tb <- table(v, g)
+  tryCatch(fisher.test(tb)$p.value,
+           error = function(e) tryCatch(fisher.test(tb, simulate.p.value = TRUE, B = 5000)$p.value,
+                                        error = function(e) NA_real_)) }
+pf <- function(p) if (is.na(p)) "—" else if (p < 0.001) "<0.001" else sprintf("%.3f", p)
+
+d1 <- dat |>
+  mutate(grp = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+         doses_cat = case_when(doses_effective < 1 ~ "0", doses_effective == 1 ~ "1",
+                               doses_effective >= 2 ~ "≥2") |> factor(levels = c("0", "1", "≥2")),
+         delay_cat = fct_na_value_to_level(delay_bin, "Missing"),
+         # PLAN order: Positive / Negative / Indeterminate
+         igg = factor(baseline_igg_result, levels = c("Positive", "Negative", "Indeterminate")),
+         avid_meas = !is.na(avidity_mean_v1))
+cc <- filter(d1, grp == "HEV-Confirmed Case"); Nc <- nrow(cc)
+tn <- filter(d1, grp == "HEV-Negative Case");  Nt <- nrow(tn); No <- nrow(d1)
+
+r_  <- function(label, c_, t_, o_, p = "", indent = TRUE)
+  tibble(label, cases = c_, testneg = t_, overall = o_, p = p, indent = indent)
+hdr <- function(label, p = "") r_(label, "", "", "", p, FALSE)
+cat_block <- function(v, label) {
+  p <- pf(fisher_p(d1[[v]], d1$grp)); out <- hdr(paste0(label, ", n (%)"), p)
+  for (lv in levels(factor(d1[[v]]))) out <- bind_rows(out, r_(lv,
+    fmt_np(sum(cc[[v]] == lv, na.rm = TRUE), Nc), fmt_np(sum(tn[[v]] == lv, na.rm = TRUE), Nt),
+    fmt_np(sum(d1[[v]] == lv, na.rm = TRUE), No)))
+  out }
+cont_row <- function(v, label, d_ = 1, missing = FALSE) {
+  out <- r_(paste0(label, ", median [IQR]"), fmt_med(cc[[v]], d_), fmt_med(tn[[v]], d_),
+            fmt_med(d1[[v]], d_), pf(wilcox_p(d1[[v]], d1$grp)), FALSE)
+  if (missing) out <- bind_rows(out, r_("Missing, n (%)",
+    fmt_np(sum(is.na(cc[[v]])), Nc), fmt_np(sum(is.na(tn[[v]])), Nt), fmt_np(sum(is.na(d1[[v]])), No)))
+  out }
+
+tab1 <- bind_rows(
+  cont_row("age", "Age, years", 1),
+  cat_block("age_group_simple", "Age group"),
+  cat_block("id_sex", "Sex"),
+  cat_block("delay_cat", "Days from symptom onset"),
+  cat_block("doses_cat", "Effective vaccine doses"),
+  hdr("Case ascertainment, n (%)", "—"),
+  r_("HEV RNA positive", fmt_np(sum(cc$pcr_pos_any == "Positive", na.rm = TRUE), Nc),
+     fmt_np(sum(tn$pcr_pos_any == "Positive", na.rm = TRUE), Nt),
+     fmt_np(sum(d1$pcr_pos_any == "Positive", na.rm = TRUE), No)),
+  r_("Anti-HEV IgM positive", fmt_np(sum(cc$baseline_igm_result == "Positive", na.rm = TRUE), Nc),
+     fmt_np(sum(tn$baseline_igm_result == "Positive", na.rm = TRUE), Nt),
+     fmt_np(sum(d1$baseline_igm_result == "Positive", na.rm = TRUE), No)),
+  cat_block("igg", "Baseline anti-HEV IgG"),
+  # median [IQR] among the avidity-tested (NA elsewhere; cases 11% vs test-neg 77%)
+  cont_row("avidity_mean_v1", "Baseline anti-HEV IgG avidity index, %", 1),
+  cont_row("case_altresult", "ALT, U/L", 1, missing = TRUE),
+  cont_row("case_bilirb", "Total bilirubin, µmol/L", 2, missing = TRUE),
+  r_("Avidity measured, n (%)", fmt_np(sum(cc$avid_meas), Nc), fmt_np(sum(tn$avid_meas), Nt),
+     fmt_np(sum(d1$avid_meas), No), "—", FALSE))
+
+ft1 <- flextable(dplyr::select(tab1, label, cases, testneg, overall, p)) |>
+  set_header_labels(label = "", cases = sprintf("Confirmed HEV case\n(N=%d)", Nc),
+                    testneg = sprintf("Test-negative\n(N=%d)", Nt),
+                    overall = sprintf("Overall\n(N=%d)", No), p = "p†") |>
+  padding(i = which(tab1$indent), j = 1, padding.left = 18, part = "body") |>
+  bold(i = which(!tab1$indent & tab1$label != ""), j = 1, part = "body") |>
+  align(j = 2:5, align = "center", part = "all") |>
+  set_caption("Table 1. Characteristics of participants enrolled in enhanced HEV surveillance, Bentiu IDP camp, South Sudan, May–December 2022.") |>
+  add_footer_lines("†Wilcoxon rank-sum for continuous variables, Fisher's exact for categorical, comparing confirmed cases with test-negative participants. Case-ascertainment and avidity-measured rows differ by definition/design and are not tested. 
+* Normal ALT for males is up to 41 U/L (37°C), and up to 32 U/L (37°C) for females [25].
+** Normal total bilirubin range is 1.71 to 20.5µmol/L [26].") |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+save_as_docx(ft1, path = file.path(outdir, "table_1.docx"))
+ft1
+
+
+```
+
+# Aim (i): Reinfection Fraction
+
+```{r aim1-numbers}
+
+# Unvaccinated only: in the vaccinated, high avidity can be vaccine-derived, not a marker of prior natural infection (6/34 high-avidity cases were vaccinated).
+reinf_all_n   <- sum(tab1_dat$case == "HEV-Confirmed Case" & tab1_dat$doses_effective < 1 & !is.na(tab1_dat$high_avidity_baseline))
+reinf_all_y   <- sum(tab1_dat$case == "HEV-Confirmed Case" & tab1_dat$doses_effective < 1 & tab1_dat$high_avidity_baseline == "High", na.rm = TRUE)
+cat(sprintf("Reinfection fraction (high-avidity among UNVACCINATED avidity-tested confirmed cases):\n  %d/%d = %.1f%%\n",
+            reinf_all_y, reinf_all_n, 100 * reinf_all_y / reinf_all_n))
+
+# Reinfection fraction rises with age (Figure 1B), modeled continuously; no bins.
+reinf_or <- exp(coef(reinf_fit)["age"])
+reinf_ci <- exp(confint.default(reinf_fit)["age", ])
+reinf_p  <- summary(reinf_fit)$coefficients["age", "Pr(>|z|)"]
+cat(sprintf("\nTrend with age (logistic): OR %.3f/year = %.2f/decade (95%% CI %.2f–%.2f), %s\n",
+            reinf_or, reinf_or^10, reinf_ci[1]^10, reinf_ci[2]^10, fmt_p(reinf_p)))
+
+```
+
+The avidity distribution itself, cases vs weighted test-negatives, with the 50% threshold can be reviewed in **Figure 1, panel A**.
+
+# Aim (ii): Protection from Prior Mature Immunity
+
+## Primary and sensitivity estimates
+
+Weighted logistic regression, age as a natural cubic spline (3 df), reference = no evidence of prior immunity. Unweighted models are conservative (biased toward the null), and therefore under-state protection. The weighted spline model is our primary estimate.
+
+The full protection table outlining all model specifications may be reviewed in the **supplementary materials**.
+
+## Misclassification correction
+
+```{r misclassification}
+
+cat(sprintf("Marker sensitivity s = P(mature | IgG+ control) = %d/%d = %.3f\n",
+            s_sensitivity$n_mature, s_sensitivity$n_controls, s_sensitivity$s))
+
+```
+
+High-avidity IgG identifies prior immunity with high specificity but imperfect sensitivity (\~`r round(100 * s_sensitivity$s)`%), and sensitivity does not differ between cases and non-cases, so misclassification is non-differential and biases the protection estimate toward the null. The reported protection is therefore conservative.
+
+# Aim (iii): Prior Immunity Attenuates Viral Replication
+
+The primary severity finding is viral control. Prior immunity mostly prevents productive viremia. Among confirmed cases, high-avidity individuals were far less likely to be viremic (PCR-positive) than those with low-avidity **(29% vs 78%; Figure 1C)**. This is not late presentation as high-avidity IgM-only cases present as early as viremic cases (median 5 days from onset in both), and adjusting for time since onset, high avidity is associated with \~90% lower odds of being viremic (see below). At matched infection timing, prior immunity has cleared virus.
+
+```{r viremia}
+
+cat(sprintf("Proportion viremic (PCR+) among confirmed cases: low avidity %.0f%%, high avidity %.0f%%\n",
+            prop_viremic$pct[prop_viremic$high_avidity_baseline == "Low"],
+            prop_viremic$pct[prop_viremic$high_avidity_baseline == "High"]))
+for (i in seq_len(nrow(viremia_results))) cat(sprintf("Odds of viremia, high vs low avidity (%s): OR %.3f (95%% CI %.3f–%.3f), %s\n",
+    viremia_results$model[i], viremia_results$OR[i], viremia_results$OR_lo[i], viremia_results$OR_hi[i],
+    ifelse(viremia_results$p[i] < 0.001, "p<0.001", sprintf("p=%.3f", viremia_results$p[i]))))
+
+```
+
+Among the minority of high-avidity cases that were viremic, viral load was lower, but biochemical severity did not differ as ALT and total bilirubin were similar in high- vs low-avidity PCR-positive cases **(Figure 1, panels D–E; underpowered, 9–10 high-avidity cases)**. Prior immunity acts as a barrier to establishing viremic infection rather than attenuating hepatic injury once viremia is established. The apparent ALT/bilirubin reductions across all confirmed cases reflect the enrichment of high-avidity cases for aviremic infection, not an effect on the liver.
+
+Viral control is **Figure 1, panel C**; ALT and total bilirubin are **panels D–E**.
+
+# Figure 1
+
+Main three-panel figure: **A** back-to-back avidity histogram (the vertical marker separates prior vs current infection); **B** reinfection fraction rising with age (logistic fit); **C** viral load of confirmed cases by avidity, viremic (PCR+) cases at their viral load and aviremic (IgM-only) cases at a "not detected" floor, **D** ALT and **E** total bilirubin by baseline avidity.
+
+```{r figure1, fig.width=9, fig.height=8}
+
+figure_1
+
+```
+
+# Vaccinated participants (descriptive only)
+
+Vaccinated participants were excluded from the protection analysis, and we do not estimate a vaccine effect. Among the vaccinated, avidity largely reflects dose number, so it carries no independent protection signal, and with n = 42 and complete separation any regression is uninterpretable. We describe the group only. Breakthrough cases are labeled **low-avidity = primary vaccine failure** (an immature or absent response) and **high-avidity = secondary vaccine failure** (breakthrough despite a mature response).
+
+```{r vaccinated-descriptive}
+
+vax_dat <- tab1_dat %>%
+  filter(doses_effective >= 1, !is.na(avidity_mean_v1)) %>%
+  mutate(is_case = case == "HEV-Confirmed Case")
+cat(sprintf("Vaccinated with avidity measured: n = %d (%d cases, %d non-cases)\n",
+            nrow(vax_dat), sum(vax_dat$is_case), sum(!vax_dat$is_case)))
+
+cat("\nAvidity tracks dose number:\n")
+vax_dat %>% group_by(`Effective doses` = doses_effective) %>%
+  summarize(n = n(), `Median avidity (%)` = round(median(avidity_mean_v1), 1),
+            `% high (>=50%)` = round(100 * mean(avidity_mean_v1 >= 50)), .groups = "drop") %>%
+  as.data.frame() %>% print()
+
+vc <- vax_dat %>% filter(is_case)
+cat(sprintf("\nVaccinated cases (n=%d): primary vaccine failure (low-avidity) %d (%.0f%%); secondary vaccine failure (high-avidity) %d (%.0f%%)\n",
+            nrow(vc), sum(vc$avidity_mean_v1 < 50), 100 * mean(vc$avidity_mean_v1 < 50),
+            sum(vc$avidity_mean_v1 >= 50), 100 * mean(vc$avidity_mean_v1 >= 50)))
+
+```
+
+# Avidity Maturation Over Time
+
+Follow-up sampling spanned a wide window (median 84 days since onset, range 23–312), with strong dependence between follow-up avidity and this timing (Spearman ρ = 0.52, p \< 0.001). A single paired before/after understates maturation and conflates people sampled at 30 days with those sampled at 120. We therefore modeled the trajectory over time among primary infections (low baseline avidity) as `avidity ~ log(days since onset)` with a per-patient random intercept.
+
+```{r maturation}
+
+avid_rise <- tab1_dat %>% filter(!is.na(avidity_mean_v1), !is.na(avidity_mean_v2))
+cat(sprintf("Paired v1+v2: N=%d (context); median AI v1 = %.1f%%, v2 = %.1f%% (v2 sampled at variable times)\n",
+            nrow(avid_rise), median(avid_rise$avidity_mean_v1), median(avid_rise$avidity_mean_v2)))
+
+# primary infections (low baseline), both visits, by days since symptom onset
+mat_long <- tab1_dat %>%
+  filter(case == "HEV-Confirmed Case", high_avidity_baseline == "Low", !is.na(avidity_mean_v2)) %>%
+  pivot_longer(c(avidity_mean_v1, avidity_mean_v2), names_to = "visit", values_to = "ai") %>%
+  filter(!is.na(ai)) %>%
+  mutate(days = as.numeric(case_when(
+           visit == "avidity_mean_v1" ~ delay_to_care,   # baseline − onset (days)
+           visit == "avidity_mean_v2" ~ delay_to_fup)),  # follow-up − onset (days)
+         Visit = recode(visit, avidity_mean_v1 = "Baseline", avidity_mean_v2 = "Follow-up")) %>%
+  filter(!is.na(days), days >= 1, ai <= 100)
+
+fit_mat <- lmer(ai ~ log(days) + (1 | pat_id), data = mat_long)
+bm <- fixef(fit_mat)
+cat(sprintf("Maturation (primary infections, n=%d): +%.1f avidity points per doubling of days; crosses 50%% ~ day %.0f\n",
+            length(unique(mat_long$pat_id)), bm["log(days)"] * log(2), exp((50 - bm[1]) / bm["log(days)"])))
+cat("Predicted mean avidity at 30 / 60 / 90 / 180 d: ",
+    paste(sprintf("%.0f%%", bm[1] + bm["log(days)"] * log(c(30, 60, 90, 180))), collapse = " / "), "\n")
+
+cat("\nFraction high (≥50%) at follow-up, by follow-up timing:\n")
+tab1_dat %>%
+  filter(case == "HEV-Confirmed Case", high_avidity_baseline == "Low", !is.na(avidity_mean_v2)) %>%
+  mutate(v2d = delay_to_fup,                              # follow-up − onset (days)
+         band = cut(v2d, c(0, 60, 120, 400), labels = c("≤60 d", "61–120 d", ">120 d"))) %>%
+  filter(!is.na(band)) %>% group_by(band) %>%
+  summarize(n = n(), high = sum(avidity_mean_v2 >= 50),
+            pct = sprintf("%d%%", round(100 * high / n)), .groups = "drop") %>%
+  as.data.frame() %>% print()
+
+
+
+```
+
+# Luminex IgG Concentration and Assay Saturation
+
+IgG concentration (Luminex MFI, ORF2 Wantai) shows no correlation with viral load among cases. This may be interpreted as evidence that concentration does not matter, but the assay is **saturated** for a large share of cases, so the null is uninterpretable and is reported as a limitation.
+
+```{r luminex}
+
+# Concentration vs viral load (rank-based; identical on raw or log10 MFI).
+# (local frame name kept distinct from the `mfi_vl` figure object built in 02_figures.R)
+mfi_vl_cor <- tab1_dat %>%
+  filter(case == "HEV-Confirmed Case", doses_effective == 0, !is.na(avidity_mean_v1),
+         !is.na(logmean_mfi_t1), !is.na(plasmapcr_mikrogen_vl_1_clean),
+         !(plasmapcr_mikrogen_vl_1_clean > 1e20)) %>%
+  mutate(log10_vl = log10(plasmapcr_mikrogen_vl_1_clean))
+sp_vl <- cor.test(mfi_vl_cor$logmean_mfi_t1, mfi_vl_cor$log10_vl, method = "spearman", exact = FALSE)
+cat(sprintf("Baseline IgG (log10 MFI) vs viral load, unvaccinated confirmed cases:\n  Spearman rho = %.3f, %s (n=%d)\n",
+            sp_vl$estimate, fmt_p(sp_vl$p.value), nrow(mfi_vl_cor)))
+
+# Saturation, from the per-plate standard-curve columns merged into dat
+# (above_uloq / ratio; NA when a sample has no standard-curve record).
+# above_uloq = above the plate's linear range.
+cc_sat <- tab1_dat %>% filter(case == "HEV-Confirmed Case", !is.na(above_uloq))
+cat(sprintf("Saturation (confirmed cases, n=%d): %.0f%% above the plate standard-curve linear range (>ULOQ);\n  %.0f%% in the compressed upper half (MFI >= 0.5 x ceiling). Concentration is not resolvable here.\n",
+            nrow(cc_sat), 100 * mean(cc_sat$above_uloq), 100 * mean(cc_sat$ratio >= 0.5, na.rm = TRUE)))
+
+```
+
+# Key In-text Numbers (Overview)
+
+```{r key-numbers}
+
+prot <- protection_specs %>% filter(model == "Weighted, ns(age,3)")
+cat("── Population ─────────────────────────────────────────────\n")
+cat(sprintf("  Enrolled / IgG+ / IgG- / indet     : %d / %d / %d / %d\n", n_total, n_igg_pos, n_igg_neg, n_igg_ind))
+cat(sprintf("  Avidity-tested subset / analytic N : %d / %d\n", n_avid, nrow(analytic)))
+cat("\n── Aim (i): reinfection fraction ──────────────────────────\n")
+cat(sprintf("  High-avidity, unvaccinated cases   : %d/%d (%.1f%%)\n",
+            reinf_all_y, reinf_all_n, 100 * reinf_all_y / reinf_all_n))
+cat("\n── Aim (ii): protection (PRIMARY = weighted, ns(age,3)) ────\n")
+cat(sprintf("  Protection (1-aOR)                 : %.0f%% (95%% CI %.0f–%.0f%%), %s\n",
+            100 * prot$protection, 100 * prot$prot_lo, 100 * prot$prot_hi,
+            ifelse(prot$p < 0.001, "p<0.001", sprintf("p=%.3f", prot$p))))
+cat(sprintf("  Sensitivity (unweighted linear)    : %.0f%%\n",
+            100 * protection_specs$protection[protection_specs$model == "Unweighted, linear age"]))
+cat(sprintf("  Marker sensitivity s               : %d/%d = %.2f (bias toward null)\n",
+            s_sensitivity$n_mature, s_sensitivity$n_controls, s_sensitivity$s))
+cat("\n── Aim (iii): severity (PCR+ primary, fold-difference) ────\n")
+sev_p <- severity_results %>% filter(population == "PCR+ (primary)")
+for (i in seq_len(nrow(sev_p))) cat(sprintf("  %-22s: x%.2f (%.2f-%.2f), %s\n",
+    sev_p$outcome[i], sev_p$fold[i], sev_p$fold_lo[i], sev_p$fold_hi[i],
+    ifelse(sev_p$p[i] < 0.001, "p<0.001", sprintf("p=%.3f", sev_p$p[i]))))
+cat("\n── Immune landscape (weighted) ────────────────────────────\n")
+for (i in seq_len(nrow(immune_landscape))) cat(sprintf("  %-12s mature %.0f%% / susceptible %.0f%% (seroprev %.0f%%)\n",
+    as.character(immune_landscape$age_group_simple[i]),
+    100 * immune_landscape$mature_immunity[i], 100 * immune_landscape$susceptible[i],
+    100 * immune_landscape$seroprev[i]))
+# Overall mature-immunity fraction among test-negatives (the Discussion's "~77%").
+# Estimated in two steps, matching supplementary figure:
+#   (1) within each age band, immune_landscape$mature_immunity is the fraction of
+#       test-negatives with mature immunity (IgG+ & high-avidity), estimated with the
+#       inverse-probability weights that correct for avidity being measured on only a
+#       subsample of the IgG+ samples (svyby, 01_models);
+#   (2) average those band fractions weighting by n = the number of test-negatives per
+#       band, so the overall reflects the age structure of the test-negative group.
+# This band-size-weighted mean equals the design-based svymean of `mature` over all
+# test-negatives, so it is the overall estimate, not a plain average of the bars.
+m_wtd <- with(immune_landscape, weighted.mean(mature_immunity, n))
+cat(sprintf("  Overall mature immunity (weighted) : %.1f%%  (band-size-weighted; = Supplementary Figure overall)\n", 100 * m_wtd))
+
+cat("\n── Internal consistency: reinfection contribution ─────────\n")
+seroprev_tn <- with(dplyr::filter(dat, case == "HEV-Negative Case"),
+                    mean(baseline_igg_result == "Positive"))
+all_n <- sum(tab1_dat$case == "HEV-Confirmed Case" & !is.na(tab1_dat$high_avidity_baseline))
+all_y <- sum(tab1_dat$case == "HEV-Confirmed Case" & tab1_dat$high_avidity_baseline == "High", na.rm = TRUE)
+# Crude cross-check that ignores age structure: overall seroprevalence among
+# test-negatives (seroprev_tn) x P(mature | IgG+) (the marker sensitivity s = 93/99).
+# Crude (~75%) sits just below the age-weighted estimate (~77%) because the older,
+# more-seropositive bands are up-weighted in the design-based version above.
+m_crude <- seroprev_tn * s_sensitivity$s
+reinf_pred <- m_wtd * (1 - prot$protection) / ((1 - m_wtd) + m_wtd * (1 - prot$protection))
+cat(sprintf("  Mature fraction m (test-negatives) : %.1f%% age-weighted (used below);  %.0f%% crude = seroprev %.0f%% x %.0f%% mature|IgG+\n",
+            100 * m_wtd, 100 * m_crude, 100 * seroprev_tn, 100 * s_sensitivity$s))
+cat(sprintf("  Predicted reinfection contribution : %.1f%%  [m(1-P)/((1-m)+m(1-P)); m=%.1f%%, P=%.1f%%]\n",
+            100 * reinf_pred, 100 * m_wtd, 100 * prot$protection))
+cat(sprintf("  Observed reinfection fraction      : %.1f%% (unvaccinated %d/%d); %.1f%% (all %d/%d)\n",
+            100 * reinf_all_y / reinf_all_n, reinf_all_y, reinf_all_n,
+            100 * all_y / all_n, all_y, all_n))
+
+```
