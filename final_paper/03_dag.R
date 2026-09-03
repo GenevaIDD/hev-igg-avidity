@@ -116,9 +116,9 @@ dag_figure <- ggplot(tg, aes(x = x, y = y, xend = xend, yend = yend)) +
         legend.key.height = grid::unit(16, "pt"), plot.margin = margin(6, 12, 6, 12)) +
   expand_limits(x = c(-0.15, 4.35), y = c(-1.12, 1.08))
 
-dir.create(here::here("R/final_paper/outputs"), showWarnings = FALSE, recursive = TRUE)
-ggsave(here::here("R/final_paper/outputs/dag_supplement.pdf"), dag_figure, width = 9, height = 5.6)
-ggsave(here::here("R/final_paper/outputs/dag_supplement.png"), dag_figure, width = 9, height = 5.6, dpi = 200)
+dir.create(here::here("final_paper/outputs"), showWarnings = FALSE, recursive = TRUE)
+ggsave(here::here("final_paper/outputs/dag_supplement.pdf"), dag_figure, width = 9, height = 5.6)
+ggsave(here::here("final_paper/outputs/dag_supplement.png"), dag_figure, width = 9, height = 5.6, dpi = 200)
 
 if (!exists(".quiet_models")) {   # skip the console echo during document render
   message("03_dag.R: d-separation checks —")

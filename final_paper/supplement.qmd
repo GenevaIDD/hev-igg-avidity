@@ -38,20 +38,38 @@ execute:
 #| include: false
 
 .quiet_models <- TRUE
-source(here::here("R/final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
-source(here::here("R/final_paper/01_models.R"))  # weights, analytic, threshold_sweep, altcause_*
-source(here::here("R/final_paper/03_dag.R"))     # hev_dag, dag_checks, dag_figure
-source(here::here("R/final_paper/02_figures.R")) # fig_immune_landscape, mfi_vl
+source(here::here("final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
+source(here::here("final_paper/01_models.R"))  # weights, analytic, threshold_sweep, altcause_*
+source(here::here("final_paper/03_dag.R"))     # hev_dag, dag_checks, dag_figure
+source(here::here("final_paper/02_figures.R")) # fig_immune_landscape, mfi_vl
 
 suppressPackageStartupMessages({
   library(tidyverse); library(table1); library(flextable); library(officer)
   library(survey); library(splines); library(lme4); library(scales)
 })
 
-outdir <- here::here("R/final_paper/outputs")
+outdir <- here::here("final_paper/outputs")
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 
 ```
+
+
+# Supplementary Figure: Flow of patient enrollment and derivation of the avidity-tested subset and analytic population
+
+```{r flow-avidity}
+#| include: false
+
+file.copy(here::here("final_paper/figures/flow_avidity.png"),
+          file.path(outdir, "flow_avidity.png"), overwrite = TRUE)
+```
+
+![](figures/flow_avidity.png){fig-align="center" width="100%"}
+
+A total of 1007 patients enrolled in enhanced surveillance in the Bentiu camp met the suspected HEV case definition for acute jaundice syndrome; 276 patients were confirmed cases of HEV (IgM-positive and/or PCR-positive) and 731 were test-negative (IgM- and PCR-negative).
+
+*Avidity-tested subset (purple; n = 366): Anti-HEV IgG avidity was measured in all IgG-positive, HEV confirmed patients whose samples were available (267 of 271) and in an age-stratified subsample of IgG-positive test negative individuals (99 of 580; approximately 20 per age band: 0–5, 6–10, 11–15, 16–39, 40+ years). 
+**Analytic population for protection models (green; n = 412): The 412 unvaccinated patients who presented within 30 days of symptoms onset and had an observed exposure (IgG-negative or IgG-positive individuals with measured avidity).
+
 
 # Supplementary Figure: Avidity assay quality check
 
@@ -60,7 +78,7 @@ Wantai anti-HEV IgG ELISA run with a 5M urea wash (blue) or plain wash buffer on
 ```{r figure-s1}
 #| include: false
 
-file.copy(here::here("R/final_paper/figures/figure_S1.svg"),
+file.copy(here::here("final_paper/figures/figure_S1.svg"),
           file.path(outdir, "figure_S1.svg"), overwrite = TRUE)
 ```
 
@@ -92,18 +110,6 @@ ft_dag
 
 ```
 
-# Supplementary Figure: Flow of patient enrollment and derivation of the avidity-tested subset and analytic population
-
-<!-- caption text to be added -->
-
-```{r flow-avidity}
-#| include: false
-
-file.copy(here::here("R/final_paper/figures/flow_avidity.png"),
-          file.path(outdir, "flow_avidity.png"), overwrite = TRUE)
-```
-
-![](figures/flow_avidity.png){fig-align="center" width="100%"}
 
 # Supplementary Table: Characteristics of anti-HEV IgG-positive participants with available baseline avidity
 

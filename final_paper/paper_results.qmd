@@ -33,15 +33,15 @@ execute:
 #| include: false
 
 .quiet_models <- TRUE                            # suppress the console echo in 01_models.R
-source(here::here("R/final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
-source(here::here("R/final_paper/01_models.R"))  # weights + models (adds `w` to dat/tab1_dat)
-source(here::here("R/final_paper/02_figures.R")) # figure_1 (+ supplement figure objects)
+source(here::here("final_paper/00_prep.R"))    # dat, tab1_dat, fmt_p()
+source(here::here("final_paper/01_models.R"))  # weights + models (adds `w` to dat/tab1_dat)
+source(here::here("final_paper/02_figures.R")) # figure_1 (+ supplement figure objects)
 
 suppressPackageStartupMessages({
   library(tidyverse); library(table1); library(flextable); library(officer)
   library(cowplot); library(scales); library(lme4)
 })
-outdir <- here::here("R/final_paper/outputs")
+outdir <- here::here("final_paper/outputs")
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 
 ```

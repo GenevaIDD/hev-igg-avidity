@@ -26,7 +26,7 @@ suppressPackageStartupMessages({
 stopifnot(exists("dat"), exists("protection_specs"), exists("immune_landscape"))
 
 col_case <- "#D55E00"; col_tn <- "#009E73"; col_high <- "#BB3E03"
-outdir <- here::here("R/final_paper/outputs")
+outdir <- here::here("final_paper/outputs")
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 
 # =============================================================================

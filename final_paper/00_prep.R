@@ -38,7 +38,7 @@ fmt_p <- function(p, eps = 0.001) {
 # 1. Load the bundled, de-identified data
 # =============================================================================
 
-dat <- readr::read_csv(here::here("R/final_paper/data/dat.csv"),
+dat <- readr::read_csv(here::here("final_paper/data/dat.csv"),
                        show_col_types = FALSE)
 
 # =============================================================================
