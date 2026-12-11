@@ -46,7 +46,7 @@ De-identified data used for HEV IgG avidity analyses.
 
 ## `plates.csv` — avidity ELISA plate data (521 rows × 16 columns, one row per sample or control per plate)
 
-Runs of the Wantai IgG avidity ELISA from which the reported avidity values are taken (36 plates). Each sample was tested in duplicate with a regular wash and with a urea wash. Each plate carries a negative control, a positive control and a standard. Run dates, plate labels and operator are not included.
+Runs of the Wantai IgG avidity ELISA from which the reported avidity values are taken (36 plates). Each sample was tested in duplicate with a regular wash and with a urea wash. Each plate carries a negative control, a positive control and a standard. Run dates, plate labels and operator are not included. On plate 12, the column-1 strip (wells A1–H1) was lost during washing and never read. The three controls in A1–C1 have that regular-wash OD set to `NA`, and their avidity is computed from the wells that were read. The participant samples planned for D1–H1 were re-run on later plates, so they have no plate-12 row.
 
 | # | Column | Type | Units / values | Definition |
 |---|--------|------|----------------|------------|
@@ -59,7 +59,7 @@ Runs of the Wantai IgG avidity ELISA from which the reported avidity values are 
 | 7 | `od2_regular` | numeric | OD (450 nm) | Duplicate 2, regular wash. |
 | 8 | `od1_urea` | numeric | OD (450 nm) | Duplicate 1, urea wash. |
 | 9 | `od2_urea` | numeric | OD (450 nm) | Duplicate 2, urea wash. |
-| 10 | `avidity_1` | numeric | % | Duplicate 1 avidity index: `od1_urea / od1_regular × 100`. `NA` when both ODs are 0 or the urea OD is missing; `Inf` when only the regular OD is 0 (controls only). |
+| 10 | `avidity_1` | numeric | % | Duplicate 1 avidity index: `od1_urea / od1_regular × 100`. `NA` when both ODs are 0 or an OD is missing (including wells not read: plate 12, column 1); `Inf` when only the regular OD is 0 (controls only). |
 | 11 | `avidity_2` | numeric | % | Duplicate 2 avidity index: `od2_urea / od2_regular × 100`. `NA`/`Inf` as for `avidity_1`. |
 | 12 | `avidity_mean` | numeric | % | Avidity index: mean urea OD / mean regular OD × 100. `NA`/`Inf` as for `avidity_1` (negative controls, and one follow-up sample with missing urea ODs). Can exceed 100%; `avidity_mean_v1` and `avidity_mean_v2` in `dat.csv` cap it at 100. |
 | 13 | `well_1_regular` | character | e.g. `E1` | Plate well, duplicate 1, regular wash. |
