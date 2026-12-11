@@ -137,7 +137,7 @@ new_nested_table <- table1(~ age + id_sex + delay_bin + doses_cat +
                            overall = FALSE,
                            render.continuous = c("Mean (SD)" = "Mean (SD)",
                                                  "Median [IQR]" = "Median [Q1, Q3]"),
-                           footnote = paste0("Characteristics of anti-HEV IgG positive study participants with available blood samples for avidity testing (N = 366), stratified by case status and IgG avidity category. Continuous variables are summarized as mean (SD) and median [IQR], and categorical variables as n (%). Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]."))
+                           footnote = paste0("Characteristics of anti-HEV IgG positive study participants with available blood samples for avidity testing (N = 366), stratified by case status and IgG avidity category. Continuous variables are summarized as mean (SD) and median [IQR], and categorical variables as n (%). Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]. Percentages may not sum to 100 because of rounding."))
 
 new_nested_table <- t1flex(new_nested_table) |>
   flextable::set_caption("Supplementary Table. Characteristics of anti-HEV IgG-positive participants with available blood samples for avidity testing (n = 366)")
@@ -270,6 +270,8 @@ Among confirmed cases with a measured avidity, we recorded a competing cause of 
 
 ```{r altcause-table}
 
+n_multi_cause <- with(altcause_dat, sum(malaria + hbsag + hav_pcr + hbv_pcr >= 2))  # cases positive on ≥2 markers
+
 altcause_tab <- altcause_summary |>
   transmute(`Infection status` = inf, Avidity = avidity, n = n,
             `Malaria RDT+` = sprintf("%d (%.0f%%)", malaria, 100 * malaria / n),
@@ -282,8 +284,8 @@ altcause_tab <- altcause_summary |>
 ft_alt <- flextable(altcause_tab) |> theme_booktabs() |> bold(part = "header") |>
   align(j = 3:9, align = "center", part = "all") |>
   set_caption("Supplementary Table. Competing jaundice causes among confirmed cases, by infection status and avidity") |>
-  add_footer_lines(sprintf("Any competing cause = positive malaria RDT, HBsAg, or HAV/HBV PCR. Any competing cause by avidity (all confirmed cases): Fisher OR %.2f (95%% CI %.2f–%.2f), %s. Median viral load (log10 IU/mL) and ALT (U/L) among cases with a measurement.",
-                           altcause_fisher$estimate, altcause_fisher$conf.int[1], altcause_fisher$conf.int[2],
+  add_footer_lines(sprintf("Any competing cause = positive malaria RDT, HBsAg, or HAV/HBV PCR. Categories are not mutually exclusive; %d cases were positive for more than one marker. Any competing cause by avidity (all confirmed cases): Fisher OR %.2f (95%% CI %.2f–%.2f), %s. Median viral load (log10 IU/mL) and ALT (U/L) among cases with a measurement.",
+                           n_multi_cause, altcause_fisher$estimate, altcause_fisher$conf.int[1], altcause_fisher$conf.int[2],
                            fmt_p(altcause_fisher$p.value))) |>
   italic(part = "footer") |> autofit()
 save_as_docx(ft_alt, path = file.path(outdir, "supp_altcause_distribution.docx"))

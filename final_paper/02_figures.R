@@ -113,12 +113,12 @@ sev_base <- dat |>
                        plasmapcr_mikrogen_vl_1_clean <= 1e20, plasmapcr_mikrogen_vl_1_clean, NA_real_),
          `Viral load (IU/mL)`      = ifelse(pcr_pos_any == "Positive", vl, vl_floor),
          `ALT (U/L)`               = case_altresult,
-         `Total bilirubin (µmol/L)`= ifelse(case_bilirb == 0, 0.5, case_bilirb))
+         `Total bilirubin (mg/dL)`= ifelse(case_bilirb == 0, 0.5, case_bilirb))
 sev_long <- sev_base |>
-  dplyr::select(avid, inf, `Viral load (IU/mL)`, `ALT (U/L)`, `Total bilirubin (µmol/L)`) |>
+  dplyr::select(avid, inf, `Viral load (IU/mL)`, `ALT (U/L)`, `Total bilirubin (mg/dL)`) |>
   pivot_longer(-c(avid, inf), names_to = "marker", values_to = "val") |>
   filter(!is.na(val), val > 0) |>
-  mutate(marker = factor(marker, levels = c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (µmol/L)")))
+  mutate(marker = factor(marker, levels = c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (mg/dL)")))
 
 sev_med <- dplyr::bind_rows(
   sev_long |>
@@ -173,7 +173,7 @@ fig_severity <- ggplot(sev_long, aes(avid, val)) +
 
 # one bold C/D/E tag per facet, mapped by marker so the order can't drift
 tag_df <- tibble::tibble(
-  marker = factor(c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (µmol/L)"),
+  marker = factor(c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (mg/dL)"),
                   levels = levels(sev_long$marker)),
   lab = c("C", "D", "E"))
 fig_severity <- fig_severity +

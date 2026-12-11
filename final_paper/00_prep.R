@@ -80,7 +80,7 @@ dat <- dat |>
     high_avidity_baseline = setLabel(high_avidity_baseline, "Avidity level at baseline (High = ≥50%)"),
     high_avidity_fup      = setLabel(high_avidity_fup, "Avidity level at follow-up (High = ≥50%)"),
     case_altresult        = setLabel(case_altresult, "ALT (U/L)"),
-    case_bilirb           = setLabel(case_bilirb, "Total Bilirubin (µmol/L)"))
+    case_bilirb           = setLabel(case_bilirb, "Total bilirubin (mg/dL)"))
 
 # =============================================================================
 # 4. Avidity-tested IgG-positive subset (one row per patient)

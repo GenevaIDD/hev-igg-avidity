@@ -28,7 +28,7 @@ De-identified data used for HEV IgG avidity analyses.
 | 18 | `pcr_pos_any` | character | `Positive`,`Negative` | HEV RNA (PCR) positive at any visit. |
 | 19 | `plasmapcr_mikrogen_vl_1_clean` | numeric | IU/mL | Baseline HEV viral load. `NA` if not measured. |
 | 20 | `case_altresult` | numeric | U/L | Alanine aminotransferase (ALT). |
-| 21 | `case_bilirb` | numeric | µmol/L | Total bilirubin. |
+| 21 | `case_bilirb` | numeric | mg/dL | Total bilirubin. |
 | 22 | `delay_to_care` | numeric | days | Days from symptom onset to baseline/clinical presentation (baseline − onset). |
 | 23 | `delay_to_fup` | numeric | days | Days from symptom onset to the follow-up visit (follow-up − onset). Used for avidity-maturation timing. |
 | 24 | `delay_bin` | factor | `0-5 days`,`6-30 days`,`31-100 days` | Binned `delay_to_care`. |
