@@ -231,6 +231,99 @@ ft_protect
 
 ```
 
+# Supplementary Table: Age-stratified selection and weighting of IgG-positive test-negatives
+
+```{r weights-table}
+
+n_selected_per_band <- 20   # study design: 20 IgG+ test-negatives randomly selected per age band
+kish <- function(w) sum(w)^2 / sum(w^2)
+
+tn_an  <- dplyr::filter(analytic, case == "HEV-Negative Case")
+tnp_an <- dplyr::filter(tn_an, baseline_igg_result == "Positive")
+
+# A. selection and weights by age band
+wt_a <- weight_table |>
+  dplyr::left_join(tnp_an |> dplyr::group_by(age_group_simple) |>
+                     dplyr::summarize(n_an = dplyr::n(), hi_an = sum(high_avidity), .groups = "drop"),
+                   by = "age_group_simple") |>
+  dplyr::mutate(across(c(n_an, hi_an), ~ tidyr::replace_na(.x, 0L)),
+                wt_total = n_an * w_band, share = 100 * wt_total / sum(tn_an$w))
+wt_a_tab <- wt_a |>
+  transmute(`Age band` = as.character(age_group_simple),
+            Eligible = as.character(eligible),
+            Selected = as.character(n_selected_per_band),
+            `Samples available for testing` = as.character(selected),
+            `Weight (eligible ÷ available)` = sprintf("%.2f", w_band),
+            `In analytic population, n (high avidity)` = sprintf("%d (%d)", n_an, hi_an),
+            `Weighted total` = sprintf("%.1f", wt_total),
+            `Share of test-negative weight, %` = sprintf("%.1f", share)) |>
+  bind_rows(tibble(`Age band` = "Total",
+                   Eligible = as.character(sum(wt_a$eligible)),
+                   Selected = as.character(n_selected_per_band * nrow(wt_a)),
+                   `Samples available for testing` = as.character(sum(wt_a$selected)),
+                   `Weight (eligible ÷ available)` = "",
+                   `In analytic population, n (high avidity)` = sprintf("%d (%d)", sum(wt_a$n_an), sum(wt_a$hi_an)),
+                   `Weighted total` = sprintf("%.1f", sum(wt_a$wt_total)),
+                   `Share of test-negative weight, %` = sprintf("%.1f", sum(wt_a$share))))
+
+ft_wt_a <- flextable(wt_a_tab) |> theme_booktabs() |> bold(part = "header") |>
+  bold(i = nrow(wt_a_tab), part = "body") |>
+  align(j = 2:8, align = "center", part = "all") |>
+  set_caption("Supplementary Table. Age-stratified selection and weighting of IgG-positive test-negatives. A: selection and weights by age band") |>
+  add_footer_lines(sprintf("IgG-positive test-negatives eligible for avidity testing were randomly selected within each age band (%d per band); one selected sample (16–39 years) was not available for testing. All other participants have weight 1. Weight = eligible ÷ samples available for testing. Analytic population: unvaccinated participants presenting within 30 days of onset with an observed exposure. Weighted total = n in analytic population × weight. Share of test-negative weight: weighted total as a percentage of the summed weights of all %d test-negatives in the analytic population (%.1f).",
+                           n_selected_per_band, nrow(tn_an), sum(tn_an$w))) |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+# B. effective sample size (Kish)
+wt_b_tab <- tibble(
+  Group = c("Analytic population", "Test-negatives", "IgG-positive test-negatives"),
+  n = c(nrow(analytic), nrow(tn_an), nrow(tnp_an)),
+  `Sum of weights` = c(sum(analytic$w), sum(tn_an$w), sum(tnp_an$w)),
+  `Effective sample size` = c(kish(analytic$w), kish(tn_an$w), kish(tnp_an$w))) |>
+  mutate(n = as.character(n), across(c(`Sum of weights`, `Effective sample size`), ~ sprintf("%.1f", .x)))
+ft_wt_b <- flextable(wt_b_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2:4, align = "center", part = "all") |>
+  set_caption("B: Effective sample size") |>
+  add_footer_lines("Kish effective sample size = (Σw)² / Σw².") |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+# C. influence of the largest weight on protection (same model as the primary estimate)
+f_protect <- formula(fit_protect_w)
+prot_w <- function(d, wvar = "w") {
+  des <- svydesign(ids = ~1, weights = as.formula(paste0("~", wvar)), data = d)
+  protection_from(svyglm(f_protect, design = des, family = quasibinomial()))
+}
+w_max  <- max(weight_table$w_band)
+w_next <- max(weight_table$w_band[weight_table$w_band < w_max])
+an_c <- analytic |>
+  mutate(w_cap = pmin(w, w_next),
+         w_max_to_1 = ifelse(w == w_max, 1, w))
+loo <- purrr::map_dfr(which(an_c$w == w_max), ~ prot_w(an_c[-.x, ]))
+fmt_prot <- function(p) sprintf("%.1f%% (%.1f–%.1f)", 100 * p$protection, 100 * p$prot_lo, 100 * p$prot_hi)
+unw <- dplyr::filter(protection_specs, model == "Unweighted, ns(age,3)")
+wt_c_tab <- tibble(
+  Analysis = c("Primary (weighted)",
+               sprintf("All weights capped at %.2f (next-largest weight)", w_next),
+               sprintf("Weight of %.0f (16–39 years) set to 1", w_max),
+               sprintf("Each weight-%.0f participant removed in turn (n = %d)", w_max, nrow(loo)),
+               "Unweighted (all weights 1)"),
+  `Protection (95% CI)` = c(fmt_prot(prot_w(an_c)), fmt_prot(prot_w(an_c, "w_cap")),
+                            fmt_prot(prot_w(an_c, "w_max_to_1")),
+                            sprintf("%.1f–%.1f%%", 100 * min(loo$protection), 100 * max(loo$protection)),
+                            fmt_prot(unw)))
+ft_wt_c <- flextable(wt_c_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2, align = "center", part = "all") |>
+  set_caption("C: Influence of the largest weight on protection") |>
+  add_footer_lines("Protection = 1 − adjusted OR from the primary model (age as natural cubic spline, 3 df; sex; delay to care). For removal in turn, the range of point estimates is shown.") |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+save_as_docx(`A` = ft_wt_a, `B` = ft_wt_b, `C` = ft_wt_c, path = file.path(outdir, "supp_weights.docx"))
+ft_wt_a
+ft_wt_b
+ft_wt_c
+
+```
+
 # Supplementary Table: Protection across avidity thresholds
 
 ```{r threshold-sweep}

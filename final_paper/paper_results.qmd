@@ -149,12 +149,10 @@ ft1 <- flextable(dplyr::select(tab1, label, cases, testneg, overall, p)) |>
   bold(i = which(!tab1$indent & tab1$label != ""), j = 1, part = "body") |>
   align(j = 2:5, align = "center", part = "all") |>
   set_caption("Table 1. Characteristics of participants enrolled in enhanced HEV surveillance, Bentiu IDP camp, South Sudan, May–December 2022.") |>
-  add_footer_lines("†Wilcoxon rank-sum for continuous variables, Fisher's exact for categorical, comparing confirmed cases with test-negative participants. Case-ascertainment rows and the avidity-measured row differ by definition/design and are not tested. Case-ascertainment categories are not mutually exclusive. For days from symptom onset, missing values are included as a category in the test.
+  add_footer_lines("†Wilcoxon rank-sum for continuous variables, Fisher's exact for categorical, comparing confirmed cases with test-negative participants. Case-ascertainment rows and the avidity-measured row differ by definition/design and are not tested. Of note, case-ascertainment categories are not mutually exclusive. Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]. Percentages may not sum to 100 because of rounding. Table summaries are unweighted.
 * Normal ALT for males is up to 41 U/L (37°C), and up to 32 U/L (37°C) for females [25].
 ** Normal total bilirubin range is 0.1 to 1.2 mg/dL (1.71 to 20.5 µmol/L) [26].
-‡ Among participants with avidity measured. Avidity was measured in IgG-positive cases with a baseline sample and in a random sample of IgG-positive test-negatives stratified by age band (20 selected per band; 99 tested). Table 1 summaries are unweighted.
-Effective vaccine doses: counted from 14 days after vaccination [7]. Percentages may not sum to 100 because of rounding.
-ALT, alanine aminotransferase; HEV, hepatitis E virus; IgG/IgM, immunoglobulin G/M; IQR, interquartile range; RNA, ribonucleic acid.") |>
+‡ Among participants with avidity measured. Avidity was measured in IgG-positive cases with a baseline sample and in a random sample of IgG-positive test-negatives stratified by age band (20 selected per band; 99 tested).") |>
   italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
 
 save_as_docx(ft1, path = file.path(outdir, "table_1.docx"))
