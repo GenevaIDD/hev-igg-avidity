@@ -21,7 +21,7 @@ De-identified data used for HEV IgG avidity analyses.
 | 11 | `avidity_mean_v1` | numeric | % (0–100) | Baseline IgG avidity index (mean of replicates). `NA` if avidity not measured. |
 | 12 | `avidity_mean_v2` | numeric | % (0–100) | Follow-up IgG avidity index. `NA` if no follow-up avidity. |
 | 13 | `wantai_od_v1` | numeric | OD (450 nm) | Baseline anti-HEV IgG OD in the avidity run (regular wash, mean of duplicates), at the dilution in `wantai_od_dilution_v1`. `NA` if avidity not measured. |
-| 14 | `wantai_od_dilution_v1` | integer | 1:x | Sample dilution of the baseline avidity run, chosen to bring the OD into the assay's working range (0.5–2.7); one sample (OD 0.495) stayed just below it. |
+| 14 | `wantai_od_dilution_v1` | integer | 1:x | Sample dilution of the baseline avidity run, chosen to bring the OD into the assay's working range (0.5–2.7). |
 | 15 | `high_avidity_baseline` | factor | `Low`,`High` | Baseline avidity dichotomised at 50% (High = ≥50%). `NA` if no avidity measured. |
 | 16 | `high_avidity_fup` | factor | `Low`,`High` | Follow-up avidity dichotomised at 50%. |
 | 17 | `high_avidity` | logical | `TRUE`/`FALSE`/`NA` | Primary exposure. `TRUE` = mature immunity (IgG-positive & avidity ≥50%); `FALSE` = no evidence of prior immunity (IgG-negative, or IgG-positive & avidity <50%); `NA` = IgG-positive but avidity not measured. |
@@ -44,27 +44,25 @@ De-identified data used for HEV IgG avidity analyses.
 
 ---
 
-## `plates.csv` — avidity ELISA plate data (521 rows × 18 columns, one row per sample or control per plate)
+## `plates.csv` — avidity ELISA plate data (521 rows × 16 columns, one row per sample or control per plate)
 
 Runs of the Wantai IgG avidity ELISA from which the reported avidity values are taken (36 plates). Each sample was tested in duplicate with a regular wash and with a urea wash. Each plate carries a negative control, a positive control and a standard. Run dates, plate labels and operator are not included.
 
 | # | Column | Type | Units / values | Definition |
 |---|--------|------|----------------|------------|
 | 1 | `plate` | integer | 1…36 | Plate number. |
-| 2 | `repeat_run` | logical | `TRUE`/`FALSE` | `TRUE` if the plate is a re-run of an earlier plate. |
-| 3 | `sample_type` | character | `participant`,`neg`,`pos`,`standard` | Participant sample, negative control, positive control or standard. |
-| 4 | `pat_id` | integer | 1…1007 | Participant ID, same as in `dat.csv`. `NA` for controls. |
-| 5 | `visit` | integer | 1, 2 | 1 = baseline, 2 = follow-up. `NA` for controls. |
-| 6 | `dilution` | integer | 1:x | Sample dilution on this plate. Negative and positive controls are undiluted (`1`); the standard is at 1:1100. |
-| 7 | `od1_regular` | numeric | OD (450 nm) | Duplicate 1, regular wash. |
-| 8 | `od2_regular` | numeric | OD (450 nm) | Duplicate 2, regular wash. |
-| 9 | `od1_urea` | numeric | OD (450 nm) | Duplicate 1, urea wash. |
-| 10 | `od2_urea` | numeric | OD (450 nm) | Duplicate 2, urea wash. |
-| 11 | `avidity_1` | numeric | % | Duplicate 1 avidity index: `od1_urea / od1_regular × 100`. `NA` when both ODs are 0 or the urea OD is missing; `Inf` when only the regular OD is 0 (controls only). |
-| 12 | `avidity_2` | numeric | % | Duplicate 2 avidity index: `od2_urea / od2_regular × 100`. `NA`/`Inf` as for `avidity_1`. |
-| 13 | `avidity_mean` | numeric | % | Avidity index: mean urea OD / mean regular OD × 100. `NA`/`Inf` as for `avidity_1` (negative controls, and one follow-up sample with missing urea ODs). Can exceed 100%; `avidity_mean_v1` and `avidity_mean_v2` in `dat.csv` cap it at 100. |
-| 14 | `well_1_regular` | character | e.g. `E1` | Plate well, duplicate 1, regular wash. |
-| 15 | `well_2_regular` | character | | Plate well, duplicate 2, regular wash. |
-| 16 | `well_1_urea` | character | | Plate well, duplicate 1, urea wash. |
-| 17 | `well_2_urea` | character | | Plate well, duplicate 2, urea wash. |
-| 18 | `qc_reason` | character | `no need to reject`,`OD too low`,`OD too high`,`duplicates too different` | Lab QC rule for participant samples, applied in this order: duplicates differing by >0.5 (`duplicates too different`), then mean regular-wash OD outside 0.5–2.7 (`OD too low`/`OD too high`). The rule is not meant for controls, so negative controls are always `OD too low` and most positive controls `OD too high`. |
+| 2 | `sample_type` | character | `participant`,`neg`,`pos`,`standard` | Participant sample, negative control, positive control or standard. |
+| 3 | `pat_id` | integer | 1…1007 | Participant ID, same as in `dat.csv`. `NA` for controls. |
+| 4 | `visit` | integer | 1, 2 | 1 = baseline, 2 = follow-up. `NA` for controls. |
+| 5 | `dilution` | integer | 1:x | Sample dilution on this plate. Negative and positive controls are undiluted (`1`); the standard is at 1:1100. |
+| 6 | `od1_regular` | numeric | OD (450 nm) | Duplicate 1, regular wash. |
+| 7 | `od2_regular` | numeric | OD (450 nm) | Duplicate 2, regular wash. |
+| 8 | `od1_urea` | numeric | OD (450 nm) | Duplicate 1, urea wash. |
+| 9 | `od2_urea` | numeric | OD (450 nm) | Duplicate 2, urea wash. |
+| 10 | `avidity_1` | numeric | % | Duplicate 1 avidity index: `od1_urea / od1_regular × 100`. `NA` when both ODs are 0 or the urea OD is missing; `Inf` when only the regular OD is 0 (controls only). |
+| 11 | `avidity_2` | numeric | % | Duplicate 2 avidity index: `od2_urea / od2_regular × 100`. `NA`/`Inf` as for `avidity_1`. |
+| 12 | `avidity_mean` | numeric | % | Avidity index: mean urea OD / mean regular OD × 100. `NA`/`Inf` as for `avidity_1` (negative controls, and one follow-up sample with missing urea ODs). Can exceed 100%; `avidity_mean_v1` and `avidity_mean_v2` in `dat.csv` cap it at 100. |
+| 13 | `well_1_regular` | character | e.g. `E1` | Plate well, duplicate 1, regular wash. |
+| 14 | `well_2_regular` | character | | Plate well, duplicate 2, regular wash. |
+| 15 | `well_1_urea` | character | | Plate well, duplicate 1, urea wash. |
+| 16 | `well_2_urea` | character | | Plate well, duplicate 2, urea wash. |
