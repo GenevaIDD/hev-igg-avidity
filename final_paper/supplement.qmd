@@ -163,8 +163,8 @@ lj_plot <- function(y, title, ylab, col, show_x = FALSE) {
   bands <- tibble::tibble(lab = c("+3 SD", "+2 SD", "Mean", "−2 SD", "−3 SD"),
                           y = m + c(3, 2, 0, -2, -3) * s)
   ggplot(d, aes(plate, val)) +
-    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 3 * s, ymax = m + 3 * s, fill = "grey97") +
-    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 2 * s, ymax = m + 2 * s, fill = "grey92") +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 3 * s, ymax = m + 3 * s, fill = "grey95") +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 2 * s, ymax = m + 2 * s, fill = "grey86") +
     geom_hline(yintercept = m, colour = "grey30", linewidth = 0.4) +
     geom_line(colour = col, linewidth = 0.35, alpha = 0.6) +
     geom_point(data = dplyr::filter(d, !out), shape = 21, fill = col, colour = col_edge, size = 1.9, stroke = 0.4) +
