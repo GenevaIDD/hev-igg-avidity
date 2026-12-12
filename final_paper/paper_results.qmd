@@ -82,9 +82,10 @@ All 1007 enrolled, columns = case status, with two-group tests (cases vs test-ne
 fmt_med <- function(x, d = 1) { q <- quantile(x, c(.5, .25, .75), na.rm = TRUE)
   sprintf(paste0("%.", d, "f [%.", d, "f, %.", d, "f]"), q[1], q[2], q[3]) }
 fmt_np   <- function(n, N) sprintf("%d (%.1f)", n, 100 * n / N)
+fmt_nN   <- function(n, N) sprintf("%d/%d (%.1f)", n, N, 100 * n / N)
 wilcox_p <- function(x, g) tryCatch(wilcox.test(x ~ g)$p.value, error = function(e) NA_real_)
 fisher_p <- function(v, g) { tb <- table(v, g)
-  tryCatch(fisher.test(tb)$p.value,
+  tryCatch(fisher.test(tb, workspace = 2e8)$p.value,   # larger workspace keeps the 5x2 age table exact
            error = function(e) tryCatch(fisher.test(tb, simulate.p.value = TRUE, B = 5000)$p.value,
                                         error = function(e) NA_real_)) }
 pf <- function(p) if (is.na(p)) "—" else if (p < 0.001) "<0.001" else sprintf("%.3f", p)
@@ -130,12 +131,15 @@ tab1 <- bind_rows(
      fmt_np(sum(tn$baseline_igm_result == "Positive", na.rm = TRUE), Nt),
      fmt_np(sum(d1$baseline_igm_result == "Positive", na.rm = TRUE), No)),
   cat_block("igg", "Baseline anti-HEV IgG"),
-  # median [IQR] among the avidity-tested (NA elsewhere; cases 11% vs test-neg 77%)
-  cont_row("avidity_mean_v1", "Baseline anti-HEV IgG avidity index, %", 1),
-  cont_row("case_altresult", "ALT, U/L", 1, missing = TRUE),
-  cont_row("case_bilirb", "Total bilirubin, µmol/L", 2, missing = TRUE),
-  r_("Avidity measured, n (%)", fmt_np(sum(cc$avid_meas), Nc), fmt_np(sum(tn$avid_meas), Nt),
-     fmt_np(sum(d1$avid_meas), No), "—", FALSE))
+  cont_row("case_altresult", "ALT*, U/L", 1, missing = TRUE),
+  cont_row("case_bilirb", "Total bilirubin**, mg/dL", 2, missing = TRUE),
+  # avidity is measured only in IgG-positives: denominator = IgG-positive participants
+  r_("Avidity measured, n/N IgG-positive (%)",
+     fmt_nN(sum(cc$avid_meas), sum(cc$igg == "Positive", na.rm = TRUE)),
+     fmt_nN(sum(tn$avid_meas), sum(tn$igg == "Positive", na.rm = TRUE)),
+     fmt_nN(sum(d1$avid_meas), sum(d1$igg == "Positive", na.rm = TRUE)), "—", FALSE),
+  # median [IQR] among the avidity-tested only (row sits under its denominators)
+  mutate(cont_row("avidity_mean_v1", "Avidity index‡, %", 1), indent = TRUE))
 
 ft1 <- flextable(dplyr::select(tab1, label, cases, testneg, overall, p)) |>
   set_header_labels(label = "", cases = sprintf("Confirmed HEV case\n(N=%d)", Nc),
@@ -145,9 +149,10 @@ ft1 <- flextable(dplyr::select(tab1, label, cases, testneg, overall, p)) |>
   bold(i = which(!tab1$indent & tab1$label != ""), j = 1, part = "body") |>
   align(j = 2:5, align = "center", part = "all") |>
   set_caption("Table 1. Characteristics of participants enrolled in enhanced HEV surveillance, Bentiu IDP camp, South Sudan, May–December 2022.") |>
-  add_footer_lines("†Wilcoxon rank-sum for continuous variables, Fisher's exact for categorical, comparing confirmed cases with test-negative participants. Case-ascertainment and avidity-measured rows differ by definition/design and are not tested. 
+  add_footer_lines("†Wilcoxon rank-sum for continuous variables, Fisher's exact for categorical, comparing confirmed cases with test-negative participants. Case-ascertainment rows and the avidity-measured row differ by definition/design and are not tested. Of note, case-ascertainment categories are not mutually exclusive. Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]. Percentages may not sum to 100 because of rounding. Table summaries are unweighted.
 * Normal ALT for males is up to 41 U/L (37°C), and up to 32 U/L (37°C) for females [25].
-** Normal total bilirubin range is 1.71 to 20.5µmol/L [26].") |>
+** Normal total bilirubin range is 0.1 to 1.2 mg/dL (1.71 to 20.5 µmol/L) [26].
+‡ Among participants with avidity measured. Avidity was measured in IgG-positive cases with a baseline sample and in a random sample of IgG-positive test-negatives stratified by age band (20 selected per band; 99 tested).") |>
   italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
 
 save_as_docx(ft1, path = file.path(outdir, "table_1.docx"))

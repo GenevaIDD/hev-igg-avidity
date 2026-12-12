@@ -84,6 +84,283 @@ file.copy(here::here("final_paper/figures/figure_S1.svg"),
 
 ![](figures/figure_S1.svg){fig-align="center" width="80%"}
 
+# Supplementary Figures & Table: Intra- and inter-assay variability of the avidity ELISA
+
+```{r assay-prep}
+
+plates  <- readr::read_csv(here::here("final_paper/data/plates.csv"), show_col_types = FALSE)
+dup_cv  <- function(a, b) 100 * abs(a - b) / sqrt(2) / ((a + b) / 2)   # CV of two replicate wells
+mean_na <- function(a, b) rowMeans(cbind(a, b), na.rm = TRUE)          # mean of the wells that were read
+cv_pct  <- function(x) 100 * sd(x) / mean(x)
+kappa2  <- function(a, b) {
+  po <- mean(a == b); pe <- mean(a) * mean(b) + mean(!a) * mean(!b)
+  if (pe == 1) NA_real_ else (po - pe) / (1 - pe)
+}
+# ICC(A,1): two-way, absolute agreement, single measurement (McGraw & Wong)
+icc_a1 <- function(a, b) {
+  m <- cbind(a, b); n <- nrow(m); k <- 2; gm <- mean(m)
+  msr <- k * sum((rowMeans(m) - gm)^2) / (n - 1)
+  msc <- n * sum((colMeans(m) - gm)^2) / (k - 1)
+  mse <- sum((m - outer(rowMeans(m), rep(1, k)) - outer(rep(1, n), colMeans(m)) + gm)^2) / ((n - 1) * (k - 1))
+  (msr - mse) / (msr + (k - 1) * mse + k * (msc - mse) / n)
+}
+thr_high <- 50                       # high-avidity threshold (%)
+cv_ref   <- 10                       # reference line for replicate CV (%)
+n_plates <- max(plates$plate)
+minus    <- function(x) gsub("-", "\u2212", x, fixed = TRUE)   # typographic minus in printed numbers
+med_iqr <- function(x) { x <- x[!is.na(x)]
+  sprintf("%.1f [%.1f–%.1f]", median(x), quantile(x, .25), quantile(x, .75)) }
+
+# teal (washes, standard serum) and brown (replicate agreement): not used elsewhere in the manuscript
+# or supplement; flags drawn as open symbols, not a colour
+col_reg <- "#01665E"; col_urea <- "#80CDC1"; col_index <- "#35978F"   # washes: dark / light teal
+col_edge <- "#01665E"                                                   # outline, so light teal reads on the bands
+col_br_dark <- "#543005"; col_br_mid <- "#BF812D"; col_br_pale <- "#F6E8C3"   # brown: dark / mid / pale
+col_ref <- "grey45"
+theme_av <- theme_bw(base_size = 10) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        panel.grid.major.y = element_line(colour = "grey93"),
+        plot.title = element_text(size = 10, face = "bold"), plot.title.position = "plot",
+        axis.title = element_text(size = 9), legend.position = "none")
+plate_x <- scale_x_continuous(breaks = seq(1, n_plates, 2), expand = expansion(add = 0.8))
+
+# standard serum: one row per plate
+std <- plates |>
+  dplyr::filter(sample_type == "standard") |>
+  dplyr::mutate(od_regular = mean_na(od1_regular, od2_regular), od_urea = mean_na(od1_urea, od2_urea))
+std_m <- mean(std$avidity_mean); std_sd <- sd(std$avidity_mean)
+std <- dplyr::mutate(std, out_2sd = abs(avidity_mean - std_m) > 2 * std_sd)
+n_within_2sd <- sum(!std$out_2sd); n_within_3sd <- sum(abs(std$avidity_mean - std_m) <= 3 * std_sd)
+r_od <- cor(std$od_regular, std$od_urea)
+std_dil <- unique(std$dilution); stopifnot(length(std_dil) == 1)
+lost_plate <- std$plate[is.na(std$od1_regular) | is.na(std$od2_regular)]   # plate whose lost strip held the controls
+
+# participant samples: replicate wells
+part <- dplyr::filter(plates, sample_type == "participant") |>
+  dplyr::mutate(cv_regular = dup_cv(od1_regular, od2_regular), cv_urea = dup_cv(od1_urea, od2_urea))
+rep_av <- part |>
+  dplyr::filter(!is.na(avidity_1), !is.na(avidity_2)) |>
+  dplyr::mutate(av_diff = avidity_1 - avidity_2, av_avg = (avidity_1 + avidity_2) / 2,
+                high_1 = avidity_1 >= thr_high, high_2 = avidity_2 >= thr_high, discordant = high_1 != high_2)
+ba_bias <- mean(rep_av$av_diff); ba_loa <- ba_bias + c(-1.96, 1.96) * sd(rep_av$av_diff)
+agree_pct <- 100 * mean(!rep_av$discordant)
+kap <- kappa2(rep_av$high_1, rep_av$high_2)
+# specific agreement: of the replicate calls in a class, the share matched by the other replicate
+n_hh <- sum(rep_av$high_1 & rep_av$high_2); n_ll <- sum(!rep_av$high_1 & !rep_av$high_2); n_disc <- sum(rep_av$discordant)
+sa_high <- 100 * 2 * n_hh / (2 * n_hh + n_disc); sa_low <- 100 * 2 * n_ll / (2 * n_ll + n_disc)
+icc <- icc_a1(rep_av$avidity_1, rep_av$avidity_2)
+```
+
+## Supplementary Figure: Standard serum across plates (between plates, inter-assay)
+
+```{r assay-between-plates, fig.width=7.5, fig.height=8.5}
+
+# Levey-Jennings chart: one point per plate in run order, joined by a line;
+# shaded bands at +/-2 SD and +/-3 SD of all plates; plates outside +/-2 SD named
+lj_plot <- function(y, title, ylab, col, show_x = FALSE) {
+  d <- dplyr::mutate(std, val = .data[[y]])
+  m <- mean(d$val); s <- sd(d$val)
+  d <- dplyr::mutate(d, out = abs(val - m) > 2 * s)
+  bands <- tibble::tibble(lab = c("+3 SD", "+2 SD", "Mean", "−2 SD", "−3 SD"),
+                          y = m + c(3, 2, 0, -2, -3) * s)
+  ggplot(d, aes(plate, val)) +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 3 * s, ymax = m + 3 * s, fill = "grey95") +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = m - 2 * s, ymax = m + 2 * s, fill = "grey86") +
+    geom_hline(yintercept = m, colour = "grey30", linewidth = 0.4) +
+    geom_line(colour = col, linewidth = 0.35, alpha = 0.6) +
+    geom_point(data = dplyr::filter(d, !out), shape = 21, fill = col, colour = col_edge, size = 1.9, stroke = 0.4) +
+    geom_point(data = dplyr::filter(d, out), shape = 21, fill = "white", colour = col_edge, size = 2.2, stroke = 0.9) +
+    ggrepel::geom_text_repel(data = dplyr::filter(d, out), aes(label = paste("Plate", plate)),
+              colour = "grey20", size = 2.7, nudge_y = ifelse(dplyr::filter(d, out)$val > m, 1, -1) * 0.6 * s,
+              direction = "x", min.segment.length = Inf, seed = 1) +
+    geom_text(data = bands, aes(x = Inf, y = y, label = lab), hjust = -0.1, size = 2.7,
+              colour = col_ref, inherit.aes = FALSE) +
+    scale_y_continuous(expand = expansion(mult = 0.08)) +
+    plate_x + coord_cartesian(xlim = c(1, n_plates), clip = "off") +
+    labs(title = title, x = if (show_x) "Plate" else NULL, y = ylab) +
+    theme_av + theme(plot.margin = margin(5, 45, 5, 5))
+}
+bp_A <- lj_plot("od_regular",   "A   Standard serum: regular-wash OD", "OD", col_reg)
+bp_B <- lj_plot("od_urea",      "B   Standard serum: urea-wash OD", "OD", col_urea)
+bp_C <- lj_plot("avidity_mean", "C   Standard serum: avidity index", "Avidity index (%)", col_index, show_x = TRUE)
+
+fig_between <- cowplot::plot_grid(bp_A, bp_B, bp_C, ncol = 1, align = "v")
+ggsave(file.path(outdir, "supp_assay_between_plates.png"), fig_between, width = 7.5, height = 8.5, dpi = 300, bg = "white")
+fig_between
+```
+
+**Figure: Standard serum across plates (between plates, inter-assay).** The same standard serum (1:`r std_dil`) was tested on each of the `r nrow(std)` plates. Levey–Jennings charts of (A) the regular-wash OD, (B) the urea-wash OD and (C) the avidity index (urea-wash OD ÷ regular-wash OD × 100) of the standard serum, in run order. ODs are the mean of the replicates that were read. Dark band, mean ± 2 SD of all plates; light band, mean ± 3 SD; grey line, mean of all plates; coloured line joins the plates in run order; plates outside ±2 SD are named and shown as open circles. Across plates, the CV was `r sprintf("%.0f", cv_pct(std$od_regular))`% for the regular-wash OD and `r sprintf("%.0f", cv_pct(std$od_urea))`% for the urea-wash OD. The two ODs were correlated across plates (Pearson r = `r sprintf("%.2f", r_od)`); the avidity index had mean `r sprintf("%.1f", std_m)`%, SD `r sprintf("%.1f", std_sd)`, CV `r sprintf("%.0f", cv_pct(std$avidity_mean))`%; `r n_within_2sd` of `r nrow(std)` plates were within ±2 SD and `r n_within_3sd` within ±3 SD. On plate `r lost_plate`, a strip was lost during washing; samples on that strip were re-run on later plates, and that plate's controls, including the standard serum, were evaluated from their remaining regular-wash replicate.
+
+## Supplementary Figure: Replicates of participant samples within a plate (within plates, intra-assay)
+
+```{r assay-within-plates, fig.width=7.5, fig.height=8}
+
+cv_plate <- part |>
+  tidyr::pivot_longer(c(cv_regular, cv_urea), names_to = "wash", values_to = "cv") |>
+  dplyr::filter(!is.na(cv)) |>
+  dplyr::mutate(wash = dplyr::recode(wash, cv_regular = "Regular wash", cv_urea = "Urea wash")) |>
+  dplyr::group_by(plate, wash) |>
+  dplyr::summarize(med = median(cv), q1 = quantile(cv, .25), q3 = quantile(cv, .75), .groups = "drop")
+
+wp_A <- ggplot(cv_plate, aes(plate, med, colour = wash)) +
+  geom_hline(yintercept = cv_ref, linetype = 2, colour = col_ref, linewidth = 0.4) +
+  annotate("text", x = Inf, y = cv_ref, label = paste0(cv_ref, "%"), hjust = -0.15, size = 2.7, colour = col_ref) +
+  geom_pointrange(aes(ymin = q1, ymax = q3), size = 0.2, linewidth = 0.45) +
+  facet_wrap(~ wash, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = c("Regular wash" = col_reg, "Urea wash" = col_urea)) +
+  plate_x + scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+  coord_cartesian(xlim = c(1, n_plates), clip = "off") +
+  labs(title = "A   OD: CV between replicates, by plate", x = "Plate", y = "CV between replicates (%)") +
+  theme_av + theme(strip.background = element_blank(), strip.text = element_text(hjust = 0, face = "bold", size = 9),
+                   plot.margin = margin(5, 30, 5, 5))
+
+ba_cap <- 60   # y-axis limit; samples beyond it are drawn at the limit as triangles
+rep_ba <- dplyr::mutate(rep_av, capped = abs(av_diff) > ba_cap, y = pmax(pmin(av_diff, ba_cap), -ba_cap),
+                        shp = dplyr::case_when(discordant & capped ~ 2, discordant ~ 1, capped ~ 17, TRUE ~ 16))   # open = discordant; triangle = capped
+n_capped <- sum(rep_ba$capped)
+ba_lines <- tibble::tibble(y = c(ba_loa[2], ba_bias, ba_loa[1]),
+                           lab = c("Upper limit", "Mean", "Lower limit"))
+wp_B <- ggplot(rep_ba, aes(av_avg, y)) +
+  geom_vline(xintercept = thr_high, linetype = 3, colour = col_ref) +
+  annotate("text", x = thr_high + 1, y = -ba_cap, label = paste0(thr_high, "% high-avidity threshold"), hjust = 0, vjust = 0, size = 2.7, colour = col_ref) +
+  geom_hline(data = ba_lines, aes(yintercept = y), linetype = c(2, 1, 2), colour = col_ref, linewidth = 0.4) +
+  geom_point(data = dplyr::filter(rep_ba, !discordant), aes(shape = shp), size = 1.1, colour = col_br_mid, alpha = 0.6) +
+  geom_point(data = dplyr::filter(rep_ba, discordant), aes(shape = shp), size = 1.8, stroke = 0.8, colour = col_br_dark) +
+  geom_text(data = ba_lines, aes(x = Inf, y = y, label = lab), hjust = -0.08, size = 2.6,
+            colour = col_ref, inherit.aes = FALSE) +
+  scale_shape_identity() +
+  scale_y_continuous(limits = c(-ba_cap, ba_cap), labels = minus) +
+  coord_cartesian(clip = "off") +
+  labs(title = "B   Avidity index: agreement between replicates",
+       subtitle = minus(sprintf("Mean difference %.1f points\n95%% limits of agreement %.1f to %.1f points", ba_bias, ba_loa[1], ba_loa[2])),
+       x = "Mean avidity index of replicates 1 and 2 (%)",
+       y = "Difference between replicates (points)") +
+  theme_av + theme(plot.margin = margin(5, 48, 5, 5), plot.subtitle = element_text(size = 9))
+
+cls_lab <- sprintf(c("Low\n(<%d%%)", "High\n(\u2265%d%%)"), thr_high, thr_high)
+cls <- function(x) factor(ifelse(x, cls_lab[2], cls_lab[1]), levels = cls_lab)
+tab2 <- dplyr::count(rep_av, r1 = cls(high_1), r2 = cls(high_2), .drop = FALSE) |>
+  dplyr::mutate(pct = 100 * n / sum(n), lab = sprintf("%d\n(%.1f%%)", n, pct),
+                txt = ifelse(pct > 50, "white", col_br_dark))   # light text on the dark cells
+wp_C <- ggplot(tab2, aes(r1, r2)) +
+  geom_tile(aes(fill = pct), colour = "white", linewidth = 0.6) +
+  geom_text(aes(label = lab, colour = txt), size = 3.1, lineheight = 0.9) +
+  scale_fill_gradient(low = col_br_pale, high = col_br_dark, limits = c(0, 100)) +
+  scale_colour_identity() +
+  scale_x_discrete(position = "top", expand = c(0, 0)) + scale_y_discrete(limits = rev, expand = c(0, 0)) +   # low first on both axes, agreement on the diagonal
+  labs(title = "C   Avidity index: high/low agreement",
+       subtitle = sprintf("%d%% high-avidity threshold: agreement %.1f%%\nSpecific agreement: high %.1f%%, low %.1f%%", thr_high, agree_pct, sa_high, sa_low),
+       x = "Replicate 1", y = "Replicate 2") +
+  theme_av + theme(panel.grid.major.y = element_blank(),
+                   axis.ticks = element_blank(), plot.subtitle = element_text(size = 9),
+                   axis.text.y = element_text(angle = 90, hjust = 0.5))
+
+fig_within <- cowplot::plot_grid(
+  wp_A,
+  cowplot::plot_grid(wp_B, wp_C, nrow = 1, rel_widths = c(1.6, 1), align = "h", axis = "b"),   # bottoms aligned; titles both at the top of the row
+  ncol = 1, rel_heights = c(1, 1.05))
+ggsave(file.path(outdir, "supp_assay_within_plates.png"), fig_within, width = 7.5, height = 8, dpi = 300, bg = "white")
+fig_within
+```
+
+**Figure: Replicates of participant samples within a plate (within plates, intra-assay).** Each participant sample was tested in two replicate wells (replicate 1 and replicate 2) on the same plate for each wash; the reported avidity index is the mean urea-wash OD of the two replicates ÷ their mean regular-wash OD × 100. (A) Coefficient of variation (CV) between the ODs of replicates 1 and 2: median (point) and interquartile range (line) over the participant samples on each plate. Over all samples, the median CV was `r sprintf("%.1f", median(part$cv_regular, na.rm = TRUE))`% for the regular wash (n = `r sum(!is.na(part$cv_regular))`) and `r sprintf("%.1f", median(part$cv_urea, na.rm = TRUE))`% for the urea wash (n = `r sum(!is.na(part$cv_urea))`); dashed line, `r cv_ref`%, a commonly used limit for intra-assay CV. (B) Bland–Altman plot of the avidity index of replicate 1 minus that of replicate 2, against their mean, for the `r nrow(rep_av)` samples with both replicates: mean difference `r minus(sprintf("%.1f", ba_bias))` points, 95% limits of agreement `r minus(sprintf("%.1f", ba_loa[1]))` to `r minus(sprintf("%.1f", ba_loa[2]))` points. Solid line, mean difference; dashed lines, 95% limits of agreement (mean difference ± 1.96 SD); dotted line, `r thr_high`% high-avidity threshold. Differences are in percentage points of the avidity index. Filled dots, samples whose replicates were in the same class; open symbols, samples whose replicates fell on opposite sides of the `r thr_high`% high-avidity threshold (n = `r sum(rep_av$discordant)`)`r if (n_capped > 0) sprintf("; triangles, %d sample%s with a difference beyond ±%d points, drawn at the axis limit", n_capped, ifelse(n_capped > 1, "s", ""), ba_cap)`. (C) Avidity class of replicates 1 and 2 at the `r thr_high`% high-avidity threshold (low, <`r thr_high`%; high, ≥`r thr_high`%); each cell gives the number (%) of samples; cells on the diagonal, same class; shading shows the share of samples (darker, more samples). Overall agreement is the share of samples whose replicates were in the same class; specific agreement for high (or low) is the share of high (or low) replicate calls that the other replicate matched. Overall agreement was `r sprintf("%.1f", agree_pct)`%; specific agreement was `r sprintf("%.1f", sa_high)`% for high and `r sprintf("%.1f", sa_low)`% for low avidity. Panels B and C compare the avidity indices of single replicates; the reported avidity index combines both replicates, which reduces measurement error, so these panels give a conservative view of its precision.
+
+
+```{r assay-variability-table}
+
+sec <- function(x) tibble::tibble(Measure = x, Value = "")
+assay_tab <- dplyr::bind_rows(
+  sec("Within plates (intra-assay): replicates of participant samples"),
+  tibble::tibble(
+    Measure = c("Plates; participant samples, n",
+                "Regular-wash OD, CV between replicates, %, median [IQR]",
+                "Urea-wash OD, CV between replicates, %, median [IQR]",
+                "Avidity index, absolute difference between replicates, points, median [IQR]"),
+    Value = c(sprintf("%d; %d", dplyr::n_distinct(part$plate), nrow(part)),
+              med_iqr(part$cv_regular), med_iqr(part$cv_urea), med_iqr(abs(rep_av$av_diff)))),
+  sec("Between plates (inter-assay): standard serum on every plate"),
+  tibble::tibble(
+    Measure = c("Regular-wash OD, mean (SD); CV, %", "Urea-wash OD, mean (SD); CV, %",
+                "Avidity index, %, mean (SD); CV, %", "Plates within ±2 SD of the mean avidity index, n / N"),
+    Value = c(sprintf("%.2f (%.2f); %.0f", mean(std$od_regular), sd(std$od_regular), cv_pct(std$od_regular)),
+              sprintf("%.2f (%.2f); %.0f", mean(std$od_urea), sd(std$od_urea), cv_pct(std$od_urea)),
+              sprintf("%.1f (%.1f); %.0f", std_m, std_sd, cv_pct(std$avidity_mean)),
+              sprintf("%d / %d", n_within_2sd, nrow(std)))),
+  sec("Agreement between replicates: avidity index"),
+  tibble::tibble(
+    Measure = c("Samples with both replicates, n",
+                "Mean difference between replicates (replicate 1 \u2212 replicate 2), points (95% limits of agreement)",
+                "Intraclass correlation coefficient (ICC; two-way, absolute agreement, single measurement)",
+                paste0("Same avidity class at the ", thr_high, "% high-avidity threshold, n / N (%)"),
+                paste0("Specific agreement, high avidity (\u2265", thr_high, "%), %"),
+                paste0("Specific agreement, low avidity (<", thr_high, "%), %"),
+                paste0("Cohen's κ at the ", thr_high, "% high-avidity threshold")),
+    Value = c(as.character(nrow(rep_av)),
+              minus(sprintf("%.1f (%.1f to %.1f)", ba_bias, ba_loa[1], ba_loa[2])),
+              sprintf("%.2f", icc),
+              sprintf("%d / %d (%.1f)", sum(!rep_av$discordant), nrow(rep_av), agree_pct),
+              sprintf("%.1f", sa_high), sprintf("%.1f", sa_low),
+              sprintf("%.2f", kap))))
+hdr <- which(assay_tab$Value == "")
+
+ft_assay <- flextable(assay_tab) |> theme_booktabs() |> bold(part = "header") |>
+  bold(i = hdr) |> padding(i = setdiff(seq_len(nrow(assay_tab)), hdr), j = 1, padding.left = 14) |>
+  width(j = 1, width = 4.6) |> width(j = 2, width = 1.8) |> fontsize(size = 9, part = "all") |>
+  set_caption("Supplementary Table. Intra- and inter-assay variability of the avidity ELISA") |>
+  add_footer_lines(c(
+    paste0("Each participant sample was tested in two replicate wells (replicate 1 and replicate 2) on the same plate for each wash. Within plates, the CV of a sample is the SD of its two replicate ODs divided by their mean (regular wash, n = ", sum(!is.na(part$cv_regular)), "; urea wash, n = ", sum(!is.na(part$cv_urea)), "). Between plates, the CV is the SD of the standard serum's OD or avidity index across the ", nrow(std), " plates divided by its mean. Differences in avidity index are in percentage points. Specific agreement for high (or low) avidity is the share of high (or low) replicate calls that the other replicate matched. The same standard serum was tested on every plate; its OD is the mean of the replicates that were read (one regular-wash replicate on plate ", lost_plate, ")."),
+    "CV, coefficient of variation; ICC, intraclass correlation coefficient; IQR, interquartile range; OD, optical density; SD, standard deviation."))
+save_as_docx(ft_assay, path = file.path(outdir, "supp_assay_variability.docx"))
+ft_assay
+```
+
+# Supplementary Figure: Wantai ELISA OD and Luminex IgG MFI at baseline
+
+```{r od-mfi, fig.width=7.5, fig.height=4.6}
+
+# all avidity-tested IgG-positive participants: regular-wash OD of the baseline avidity run (at the
+# run's dilution) vs Luminex log10 MFI; one panel per dilution; above ULOQ as open triangles (as in the
+# MFI vs viral load figure)
+od_mfi <- tab1_dat |>
+  dplyr::filter(!is.na(wantai_od_v1), !is.na(logmean_mfi_t1)) |>
+  dplyr::mutate(grp = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+                rng = factor(ifelse(above_uloq %in% TRUE, "Above Luminex ULOQ", "Within Luminex range"),
+                             levels = c("Within Luminex range", "Above Luminex ULOQ")))
+rho_min_n <- 10   # rho shown only for dilutions with at least this many samples
+sp_rho <- function(x, y) unname(cor(x, y, method = "spearman"))
+dil_lab <- od_mfi |>
+  dplyr::group_by(wantai_od_dilution_v1) |>
+  dplyr::summarise(n = dplyr::n(), rho = sp_rho(wantai_od_v1, logmean_mfi_t1), .groups = "drop") |>
+  dplyr::mutate(lab = ifelse(n >= rho_min_n,
+                             sprintf("1:%d (n = %d, ρ = %s)", wantai_od_dilution_v1, n, minus(sprintf("%.2f", rho))),
+                             sprintf("1:%d (n = %d)", wantai_od_dilution_v1, n)))
+od_mfi <- dplyr::left_join(od_mfi, dplyr::select(dil_lab, wantai_od_dilution_v1, lab), by = "wantai_od_dilution_v1") |>
+  dplyr::mutate(lab = factor(lab, levels = dil_lab$lab))
+
+# caption values
+n_odm    <- nrow(od_mfi); n_uloq <- sum(od_mfi$rng == "Above Luminex ULOQ")
+n_dil_main <- dil_lab$n[dil_lab$n >= rho_min_n]; rho_main <- dil_lab$rho[dil_lab$n >= rho_min_n]
+
+fig_od_mfi <- ggplot(od_mfi, aes(wantai_od_v1, logmean_mfi_t1, colour = grp, shape = rng)) +
+  geom_point(size = 1.6, alpha = 0.75, stroke = 0.6) +
+  scale_shape_manual(values = c("Within Luminex range" = 16, "Above Luminex ULOQ" = 2), name = NULL) +
+  scale_colour_manual(values = c("HEV-Confirmed Case" = col_case, "HEV-Negative Case" = col_tn),
+                      labels = c(sprintf("Confirmed cases (n = %d)", sum(od_mfi$grp == "HEV-Confirmed Case")),
+                                 sprintf("Test-negatives (n = %d)", sum(od_mfi$grp == "HEV-Negative Case"))),
+                      name = NULL) +
+  facet_wrap(~ lab, nrow = 2) +
+  scale_x_continuous(breaks = c(0.5, 1.5, 2.5)) +
+  labs(x = "Wantai IgG ELISA OD (regular wash, baseline avidity run)",
+       y = expression("Luminex IgG (log"[10]*" MFI)")) +
+  theme_bw(base_size = 9) +
+  theme(panel.grid.minor = element_blank(), strip.text = element_text(size = 7),
+        strip.background = element_rect(fill = "grey95"), legend.position = "bottom")
+ggsave(file.path(outdir, "supp_od_mfi.png"), fig_od_mfi, width = 7.5, height = 4.6, dpi = 300, bg = "white")
+fig_od_mfi
+```
+
+**Figure: Wantai IgG ELISA OD and Luminex IgG MFI at baseline, by sample dilution.** Each point is one of the `r n_odm` anti-HEV IgG-positive participants with a baseline avidity measurement: baseline Luminex anti-ORF2 IgG (log~10~ MFI, 1:1000) against the regular-wash optical density (OD; mean of duplicates) of the same sample in the baseline avidity ELISA. Each sample was run at a single dilution, chosen to bring its OD into the assay's working range (0.5–2.7); panels show one dilution each, with the number of samples and the Spearman correlation (ρ) for dilutions with at least `r rho_min_n` samples. Open triangles: the `r n_uloq` samples above the Luminex upper limit of quantification (MFI saturated). Within dilutions with at least `r rho_min_n` samples (`r min(n_dil_main)`–`r max(n_dil_main)` samples each), ρ ranged from `r minus(sprintf("%.2f", min(rho_main)))` to `r sprintf("%.2f", max(rho_main))`. ODs are comparable only within a panel.
+
 # Supplementary Figure & Table: Causal structure and identification
 
 The estimand is the total effect of prior HEV infection on the **observed outcome; an ascertained (PCR/IgM-confirmed) case**. Prior infection is unobserved, though measured avidity may be a specific, but insensitive marker. The outcome we can measure is an *ascertained case*, not the true current infection. Prior immunity is on the causal path to ascertainment, since it clears virus, so we split the two.
@@ -137,7 +414,7 @@ new_nested_table <- table1(~ age + id_sex + delay_bin + doses_cat +
                            overall = FALSE,
                            render.continuous = c("Mean (SD)" = "Mean (SD)",
                                                  "Median [IQR]" = "Median [Q1, Q3]"),
-                           footnote = paste0("Characteristics of anti-HEV IgG positive study participants with available blood samples for avidity testing (N = 366), stratified by case status and IgG avidity category. Continuous variables are summarized as mean (SD) and median [IQR], and categorical variables as n (%). Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]."))
+                           footnote = paste0("Characteristics of anti-HEV IgG positive study participants with available blood samples for avidity testing (N = 366), stratified by case status and IgG avidity category. Continuous variables are summarized as mean (SD) and median [IQR], and categorical variables as n (%). Vaccine doses were lagged by 14 days (counted as effective ≥14 days post-dose) using the same methods previously described [7]. Percentages may not sum to 100 because of rounding."))
 
 new_nested_table <- t1flex(new_nested_table) |>
   flextable::set_caption("Supplementary Table. Characteristics of anti-HEV IgG-positive participants with available blood samples for avidity testing (n = 366)")
@@ -231,7 +508,163 @@ ft_protect
 
 ```
 
-# Supplementary Table: Protection across avidity thresholds
+# Supplementary Table: Age-stratified selection and weighting of IgG-positive test-negatives
+
+```{r weights-table}
+
+n_selected_per_band <- 20   # study design: 20 IgG+ test-negatives randomly selected per age band
+kish <- function(w) sum(w)^2 / sum(w^2)
+
+tn_an  <- dplyr::filter(analytic, case == "HEV-Negative Case")
+tnp_an <- dplyr::filter(tn_an, baseline_igg_result == "Positive")
+
+# A. selection and weights by age band
+wt_a <- weight_table |>
+  dplyr::left_join(tnp_an |> dplyr::group_by(age_group_simple) |>
+                     dplyr::summarize(n_an = dplyr::n(), hi_an = sum(high_avidity), .groups = "drop"),
+                   by = "age_group_simple") |>
+  dplyr::mutate(across(c(n_an, hi_an), ~ tidyr::replace_na(.x, 0L)),
+                wt_total = n_an * w_band, share = 100 * wt_total / sum(tn_an$w))
+wt_a_tab <- wt_a |>
+  transmute(`Age band` = as.character(age_group_simple),
+            Eligible = as.character(eligible),
+            Selected = as.character(n_selected_per_band),
+            `Samples available for testing` = as.character(selected),
+            `Weight (eligible ÷ available)` = sprintf("%.2f", w_band),
+            `In analytic population, n (high avidity)` = sprintf("%d (%d)", n_an, hi_an),
+            `Weighted total` = sprintf("%.1f", wt_total),
+            `Share of test-negative weight, %` = sprintf("%.1f", share)) |>
+  bind_rows(tibble(`Age band` = "Total",
+                   Eligible = as.character(sum(wt_a$eligible)),
+                   Selected = as.character(n_selected_per_band * nrow(wt_a)),
+                   `Samples available for testing` = as.character(sum(wt_a$selected)),
+                   `Weight (eligible ÷ available)` = "",
+                   `In analytic population, n (high avidity)` = sprintf("%d (%d)", sum(wt_a$n_an), sum(wt_a$hi_an)),
+                   `Weighted total` = sprintf("%.1f", sum(wt_a$wt_total)),
+                   `Share of test-negative weight, %` = sprintf("%.1f", sum(wt_a$share))))
+
+ft_wt_a <- flextable(wt_a_tab) |> theme_booktabs() |> bold(part = "header") |>
+  bold(i = nrow(wt_a_tab), part = "body") |>
+  align(j = 2:8, align = "center", part = "all") |>
+  set_caption("Supplementary Table. Age-stratified selection and weighting of IgG-positive test-negatives. A: selection and weights by age band") |>
+  add_footer_lines(sprintf("IgG-positive test-negatives eligible for avidity testing were randomly selected within each age band (%d per band); one selected sample (16–39 years) was not available for testing. All other participants have weight 1. Weight = eligible ÷ samples available for testing. Analytic population: unvaccinated participants presenting within 30 days of onset with an observed exposure. Weighted total = n in analytic population × weight. Share of test-negative weight: weighted total as a percentage of the summed weights of all %d test-negatives in the analytic population (%.1f).",
+                           n_selected_per_band, nrow(tn_an), sum(tn_an$w))) |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+# B. effective sample size (Kish)
+wt_b_tab <- tibble(
+  Group = c("Analytic population", "Test-negatives", "IgG-positive test-negatives"),
+  n = c(nrow(analytic), nrow(tn_an), nrow(tnp_an)),
+  `Sum of weights` = c(sum(analytic$w), sum(tn_an$w), sum(tnp_an$w)),
+  `Effective sample size` = c(kish(analytic$w), kish(tn_an$w), kish(tnp_an$w))) |>
+  mutate(n = as.character(n), across(c(`Sum of weights`, `Effective sample size`), ~ sprintf("%.1f", .x)))
+ft_wt_b <- flextable(wt_b_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2:4, align = "center", part = "all") |>
+  set_caption("B: Effective sample size") |>
+  add_footer_lines("Kish effective sample size = (Σw)² / Σw².") |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+# C. influence of the largest weight on protection (same model as the primary estimate)
+f_protect <- formula(fit_protect_w)
+prot_w <- function(d, wvar = "w") {
+  des <- svydesign(ids = ~1, weights = as.formula(paste0("~", wvar)), data = d)
+  protection_from(svyglm(f_protect, design = des, family = quasibinomial()))
+}
+w_max  <- max(weight_table$w_band)
+w_next <- max(weight_table$w_band[weight_table$w_band < w_max])
+an_c <- analytic |>
+  mutate(w_cap = pmin(w, w_next),
+         w_max_to_1 = ifelse(w == w_max, 1, w))
+loo <- purrr::map_dfr(which(an_c$w == w_max), ~ prot_w(an_c[-.x, ]))
+fmt_prot <- function(p) sprintf("%.1f%% (%.1f–%.1f)", 100 * p$protection, 100 * p$prot_lo, 100 * p$prot_hi)
+unw <- dplyr::filter(protection_specs, model == "Unweighted, ns(age,3)")
+wt_c_tab <- tibble(
+  Analysis = c("Primary (weighted)",
+               sprintf("All weights capped at %.2f (next-largest weight)", w_next),
+               sprintf("Weight of %.0f (16–39 years) set to 1", w_max),
+               sprintf("Each weight-%.0f participant removed in turn (n = %d)", w_max, nrow(loo)),
+               "Unweighted (all weights 1)"),
+  `Protection (95% CI)` = c(fmt_prot(prot_w(an_c)), fmt_prot(prot_w(an_c, "w_cap")),
+                            fmt_prot(prot_w(an_c, "w_max_to_1")),
+                            sprintf("%.1f–%.1f%%", 100 * min(loo$protection), 100 * max(loo$protection)),
+                            fmt_prot(unw)))
+ft_wt_c <- flextable(wt_c_tab) |> theme_booktabs() |> bold(part = "header") |>
+  align(j = 2, align = "center", part = "all") |>
+  set_caption("C: Influence of the largest weight on protection") |>
+  add_footer_lines("Protection = 1 − adjusted OR from the primary model (age as natural cubic spline, 3 df; sex; delay to care). For removal in turn, the range of point estimates is shown.") |>
+  italic(part = "footer") |> fontsize(size = 9, part = "all") |> autofit()
+
+save_as_docx(`A` = ft_wt_a, `B` = ft_wt_b, `C` = ft_wt_c, path = file.path(outdir, "supp_weights.docx"))
+ft_wt_a
+ft_wt_b
+ft_wt_c
+
+```
+
+# Supplementary Figure & Table: Avidity distribution and protection across avidity thresholds
+
+```{r avidity-distribution, fig.width=7.5, fig.height=6.5}
+
+# analytic population, IgG-positive with a baseline avidity (the participants the cutoff classifies);
+# observed counts, 5-point bins [k, k+5), 100 in the last bin (as in Figure 1A)
+lit_range <- c(40, 60)   # range of published high-avidity definitions
+av_dist <- analytic |>
+  dplyr::filter(baseline_igg_result == "Positive", !is.na(avidity_mean_v1)) |>
+  dplyr::mutate(grp = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+                high = avidity_mean_v1 >= thr_high)
+dist_bins <- av_dist |>
+  dplyr::mutate(xmid = floor(pmin(avidity_mean_v1, 99.999) / 5) * 5 + 2.5) |>
+  dplyr::count(grp, xmid)
+n_grp  <- table(av_dist$grp)
+n_high <- table(av_dist$grp, av_dist$high)[, "TRUE"]
+n_mid  <- table(av_dist$grp, av_dist$avidity_mean_v1 >= lit_range[1] & av_dist$avidity_mean_v1 < lit_range[2])[, "TRUE"]
+med_av <- tapply(av_dist$avidity_mean_v1, av_dist$grp, median)
+ymax_d <- max(dist_bins$n)
+
+fig_dist <- ggplot(dist_bins, aes(xmid, n, fill = grp)) +
+  annotate("rect", xmin = lit_range[1], xmax = lit_range[2], ymin = -Inf, ymax = Inf, fill = "grey90") +
+  geom_col(width = 5, position = "identity", alpha = 0.4, colour = NA) +
+  geom_vline(xintercept = thr_high, linetype = 2, colour = "grey30") +
+  annotate("text", x = thr_high + 1, y = ymax_d, label = paste0(thr_high, "% high-avidity threshold"),
+           hjust = 0, vjust = 1, size = 3, colour = "grey30") +
+  annotate("text", x = lit_range[1] + 0.7, y = ymax_d,
+           label = sprintf("Published\ndefinitions\n(%d–%d%%)", lit_range[1], lit_range[2]),
+           hjust = 0, vjust = 1, size = 2.7, colour = "grey40", lineheight = 0.9) +
+  scale_fill_manual(values = c("HEV-Confirmed Case" = col_case, "HEV-Negative Case" = col_tn),
+                    labels = c(sprintf("Confirmed cases (n = %d)", n_grp[1]), sprintf("Test-negatives (n = %d)", n_grp[2])),
+                    name = NULL) +
+  scale_x_continuous(breaks = seq(0, 100, 10), limits = c(0, 100), expand = expansion(add = 1)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(title = "A   Baseline avidity of IgG-positive participants", x = "Baseline IgG avidity index (%)", y = "Participants, n") +
+  theme_bw(base_size = 10) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        plot.title = element_text(size = 10, face = "bold"), plot.title.position = "plot",
+        legend.position = c(0.98, 0.95), legend.justification = c(1, 1),
+        legend.background = element_rect(fill = alpha("white", 0.8), colour = NA))
+
+# protection (1 - aOR, 95% CI) at each cutoff, from threshold_sweep (01_models.R); same x-axis
+sweep_ok <- dplyr::filter(threshold_sweep, !is.na(protection))
+prot_at  <- function(cut) 100 * sweep_ok$protection[sweep_ok$cutoff == cut]
+prot_lit <- range(100 * sweep_ok$protection[sweep_ok$cutoff >= lit_range[1] & sweep_ok$cutoff <= lit_range[2]])
+fig_prot <- ggplot(sweep_ok, aes(cutoff, 100 * protection)) +
+  annotate("rect", xmin = lit_range[1], xmax = lit_range[2], ymin = -Inf, ymax = Inf, fill = "grey90") +
+  geom_vline(xintercept = thr_high, linetype = 2, colour = "grey30") +
+  geom_pointrange(aes(ymin = 100 * prot_lo, ymax = 100 * prot_hi), colour = col_high, size = 0.25, linewidth = 0.5) +
+  geom_point(data = dplyr::filter(sweep_ok, cutoff == thr_high), colour = col_high, size = 2.6) +
+  scale_x_continuous(breaks = seq(0, 100, 10), limits = c(0, 100), expand = expansion(add = 1)) +
+  scale_y_continuous(limits = c(NA, 100)) +
+  labs(title = "B   Protection by avidity cutoff", x = "Avidity index cutoff for high avidity (%)",
+       y = "Protection, % (1 \u2212 aOR)") +
+  theme_bw(base_size = 10) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        plot.title = element_text(size = 10, face = "bold"), plot.title.position = "plot")
+
+fig_thr <- cowplot::plot_grid(fig_dist, fig_prot, ncol = 1, align = "v", axis = "lr", rel_heights = c(1, 0.9))
+ggsave(file.path(outdir, "supp_avidity_distribution.png"), fig_thr, width = 7.5, height = 6.5, dpi = 300, bg = "white")
+fig_thr
+```
+
+**Figure: Baseline avidity and protection by avidity cutoff.** (A) Distribution of the baseline IgG avidity index among the `r sum(n_grp)` IgG-positive participants in the analytic population (unvaccinated, presenting within 30 days of symptom onset) with a baseline avidity: `r n_grp[1]` confirmed cases and `r n_grp[2]` test-negatives. Bars show observed counts in 5-point bins; bars are semi-transparent, so overlapping counts appear as a blend of both colours. Test-negatives are an age-stratified sample of IgG-positive test-negatives, shown unweighted (Figure 1A shows weighted counts for all enrolled participants with an IgG result, including IgG-negatives). Median avidity index was `r sprintf("%.0f", med_av[1])`% among confirmed cases and `r sprintf("%.0f", med_av[2])`% among test-negatives; `r n_high[1]` of `r n_grp[1]` cases (`r sprintf("%.0f", 100 * n_high[1] / n_grp[1])`%) and `r n_high[2]` of `r n_grp[2]` test-negatives (`r sprintf("%.0f", 100 * n_high[2] / n_grp[2])`%) were at or above `r thr_high`%, and `r n_mid[1]` cases and `r n_mid[2]` test-negatives were ≥`r lit_range[1]`% and <`r lit_range[2]`%. (B) Protection (1 − adjusted odds ratio) against confirmed HEV disease, with 95% CI, when high avidity is defined at each cutoff from `r min(sweep_ok$cutoff)`% to `r max(sweep_ok$cutoff)`% (weighted, spline-adjusted model in the same population; Supplementary Table below); larger point, `r thr_high`%. Protection was `r sprintf("%.0f", prot_lit[1])`–`r sprintf("%.0f", prot_lit[2])`% for cutoffs from `r lit_range[1]`% to `r lit_range[2]`% and `r sprintf("%.0f", prot_at(thr_high))`% at `r thr_high`%. In both panels: dashed line, `r thr_high`% high-avidity threshold; grey band, `r lit_range[1]`–`r lit_range[2]`%, the range of high-avidity definitions used in previous studies. The `r thr_high`% cutoff was chosen where protection levelled off.
 
 ```{r threshold-sweep}
 
@@ -248,7 +681,7 @@ ft_sweep
 
 ```
 
-Each row is a separate weighted, spline-adjusted model at a different avidity cutoff. The population is fixed; only the high/low classification moves, so the reference group changes at every step. Therefore, this illustrates threshold robustness, not a dose-response. In the weighted analysis, protection is high across every threshold (82-95% from a 15% to a 90% cutoff), peaking near the pre-specified 50% cutoff, so the finding does not depend on the threshold.
+Each row is a separate weighted, spline-adjusted model at a different avidity cutoff. The population is fixed; only the high/low classification moves, so the reference group changes at every step. Therefore, this illustrates threshold robustness, not a dose-response. In the weighted analysis, protection is high across every threshold (`r sprintf("%.0f–%.0f", 100 * min(sweep_ok$protection), 100 * max(sweep_ok$protection))`% from a `r min(sweep_ok$cutoff)`% to a `r max(sweep_ok$cutoff)`% cutoff), and the 50% cutoff was chosen where protection levelled off, within the 40–60% range used in previous studies.
 
 # Supplementary Figure: Anti-HEV IgG levels (Luminex MFI) and viral load
 
@@ -270,6 +703,8 @@ Among confirmed cases with a measured avidity, we recorded a competing cause of 
 
 ```{r altcause-table}
 
+n_multi_cause <- with(altcause_dat, sum(malaria + hbsag + hav_pcr + hbv_pcr >= 2))  # cases positive on ≥2 markers
+
 altcause_tab <- altcause_summary |>
   transmute(`Infection status` = inf, Avidity = avidity, n = n,
             `Malaria RDT+` = sprintf("%d (%.0f%%)", malaria, 100 * malaria / n),
@@ -282,8 +717,8 @@ altcause_tab <- altcause_summary |>
 ft_alt <- flextable(altcause_tab) |> theme_booktabs() |> bold(part = "header") |>
   align(j = 3:9, align = "center", part = "all") |>
   set_caption("Supplementary Table. Competing jaundice causes among confirmed cases, by infection status and avidity") |>
-  add_footer_lines(sprintf("Any competing cause = positive malaria RDT, HBsAg, or HAV/HBV PCR. Any competing cause by avidity (all confirmed cases): Fisher OR %.2f (95%% CI %.2f–%.2f), %s. Median viral load (log10 IU/mL) and ALT (U/L) among cases with a measurement.",
-                           altcause_fisher$estimate, altcause_fisher$conf.int[1], altcause_fisher$conf.int[2],
+  add_footer_lines(sprintf("Any competing cause = positive malaria RDT, HBsAg, or HAV/HBV PCR. Categories are not mutually exclusive; %d cases were positive for more than one marker. Any competing cause by avidity (all confirmed cases): Fisher OR %.2f (95%% CI %.2f–%.2f), %s. Median viral load (log10 IU/mL) and ALT (U/L) among cases with a measurement.",
+                           n_multi_cause, altcause_fisher$estimate, altcause_fisher$conf.int[1], altcause_fisher$conf.int[2],
                            fmt_p(altcause_fisher$p.value))) |>
   italic(part = "footer") |> autofit()
 save_as_docx(ft_alt, path = file.path(outdir, "supp_altcause_distribution.docx"))

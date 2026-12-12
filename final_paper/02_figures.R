@@ -103,7 +103,8 @@ panel_B <- ggplot(reinf_grid, aes(age, p)) +
 # because high-avidity cases are mostly IgM-only/aviraemic; the PCR-positive median
 # does not — the composition effect. Aviraemic (IgM-only) cases have no viral load
 # and sit at a not-detected floor.
-vl_floor <- 20   # below the lowest detected VL (~22 IU/mL)
+vl_floor <- 20      # plotting position for "not detected" (below the lowest detected VL, 22 IU/mL)
+vl_lod   <- 36.13   # ampliCube HEV 2.0 Quant limit of detection in plasma, IU/mL (kit insert, s. 11.2)
 sev_base <- dat |>
   filter(case == "HEV-Confirmed Case", !is.na(high_avidity_baseline), !is.na(age)) |>
   mutate(inf  = ifelse(pcr_pos_any == "Positive", "PCR-positive", "IgM-only (PCR-negative)"),
@@ -112,12 +113,12 @@ sev_base <- dat |>
                        plasmapcr_mikrogen_vl_1_clean <= 1e20, plasmapcr_mikrogen_vl_1_clean, NA_real_),
          `Viral load (IU/mL)`      = ifelse(pcr_pos_any == "Positive", vl, vl_floor),
          `ALT (U/L)`               = case_altresult,
-         `Total bilirubin (µmol/L)`= ifelse(case_bilirb == 0, 0.5, case_bilirb))
+         `Total bilirubin (mg/dL)`= ifelse(case_bilirb == 0, 0.5, case_bilirb))
 sev_long <- sev_base |>
-  dplyr::select(avid, inf, `Viral load (IU/mL)`, `ALT (U/L)`, `Total bilirubin (µmol/L)`) |>
+  dplyr::select(avid, inf, `Viral load (IU/mL)`, `ALT (U/L)`, `Total bilirubin (mg/dL)`) |>
   pivot_longer(-c(avid, inf), names_to = "marker", values_to = "val") |>
   filter(!is.na(val), val > 0) |>
-  mutate(marker = factor(marker, levels = c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (µmol/L)")))
+  mutate(marker = factor(marker, levels = c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (mg/dL)")))
 
 sev_med <- dplyr::bind_rows(
   sev_long |>
@@ -135,16 +136,22 @@ sev_med <- dplyr::bind_rows(
 
 # floor band + "not detected" label apply to the viral-load panel only
 floor_df  <- tibble::tibble(marker = factor("Viral load (IU/mL)", levels = levels(sev_long$marker)))
-floor_lab <- floor_df |> dplyr::mutate(avid = factor("Low", levels = c("Low", "High")))
 
 fig_severity <- ggplot(sev_long, aes(avid, val)) +
   geom_rect(data = floor_df,
-            aes(xmin = -Inf, xmax = Inf, ymin = vl_floor / 1.7, ymax = vl_floor * 1.7),
+            # band = below-LoD zone (holds the not-detected floor and 3 detected VLs < LoD);
+            # top stays below the LoD line; extended downward
+            # (to vl_floor / 6) only to make room for its label under the points
+            aes(xmin = -Inf, xmax = Inf, ymin = vl_floor / 6, ymax = vl_floor * 1.7),
             fill = "grey90", inherit.aes = FALSE) +
-  geom_hline(data = floor_df, aes(yintercept = vl_floor * 1.7),
-             linetype = 3, colour = "grey55") +
-  geom_text(data = floor_lab, aes(x = avid, y = vl_floor, label = "not detected"),
-            hjust = -0.05, vjust = -1.2, size = 2.4, colour = "grey45", inherit.aes = FALSE) +
+  geom_hline(data = floor_df, aes(yintercept = vl_lod),
+             linetype = 2, colour = "grey45", linewidth = 0.35) +
+  # both labels sit at x = 1.5, the empty gap between the Low and High columns
+  geom_text(data = floor_df, aes(x = 1.5, y = vl_lod, label = sprintf("LoD %.0f IU/mL", vl_lod)),
+            vjust = -0.5, size = 2.4, colour = "grey35", inherit.aes = FALSE) +
+  geom_text(data = floor_df, aes(x = 1.5, y = vl_floor / 2.9,
+                                 label = sprintf("Below LoD\n(not detected: plotted at %g IU/mL)", vl_floor)),
+            size = 2.2, lineheight = 0.85, colour = "grey35", inherit.aes = FALSE) +
   geom_jitter(aes(colour = inf), width = 0.18, height = 0, size = 1.4, alpha = 0.8) +
   geom_crossbar(data = dplyr::filter(sev_med, which == "All confirmed"),
                 aes(x = avid, y = m, ymin = m, ymax = m, linetype = which),
@@ -154,6 +161,7 @@ fig_severity <- ggplot(sev_long, aes(avid, val)) +
                 width = 0.65, colour = scales::alpha("#2C7FB8", 2.0), linewidth = 0.70,
                 inherit.aes = FALSE) +
   facet_wrap(~ marker, nrow = 1, scales = "free_y") +
+  scale_x_discrete(limits = c("Low", "High")) +
   scale_y_log10() +
   scale_colour_manual(values = c("PCR-positive" = "#2C7FB8",
                                  "IgM-only (PCR-negative)" = col_case), name = NULL) +
@@ -165,7 +173,7 @@ fig_severity <- ggplot(sev_long, aes(avid, val)) +
 
 # one bold C/D/E tag per facet, mapped by marker so the order can't drift
 tag_df <- tibble::tibble(
-  marker = factor(c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (µmol/L)"),
+  marker = factor(c("Viral load (IU/mL)", "ALT (U/L)", "Total bilirubin (mg/dL)"),
                   levels = levels(sev_long$marker)),
   lab = c("C", "D", "E"))
 fig_severity <- fig_severity +
