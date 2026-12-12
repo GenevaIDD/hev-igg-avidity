@@ -111,9 +111,9 @@ minus    <- function(x) gsub("-", "\u2212", x, fixed = TRUE)   # typographic min
 med_iqr <- function(x) { x <- x[!is.na(x)]
   sprintf("%.1f [%.1f–%.1f]", median(x), quantile(x, .25), quantile(x, .75)) }
 
-# colours not used elsewhere in the manuscript, except the avidity colour #BB3E03 (02_figures.R)
-col_reg <- "#54278F"; col_urea <- "#9E9AC8"; col_index <- "#BB3E03"   # washes: dark / light purple
-col_flag <- "#E7298A"; col_agree <- "grey85"; col_ref <- "grey45"       # flag: out of range / different class
+# teal family: not used elsewhere in the manuscript or supplement; black = flag
+col_reg <- "#01665E"; col_urea <- "#80CDC1"; col_index <- "#35978F"   # washes: dark / light teal
+col_flag <- "#000000"; col_agree <- "grey85"; col_disagree <- "grey60"; col_ref <- "grey45"   # flag: out of range / different class
 theme_av <- theme_bw(base_size = 10) +
   theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
         panel.grid.major.y = element_line(colour = "grey93"),
@@ -185,7 +185,7 @@ ggsave(file.path(outdir, "supp_assay_between_plates.png"), fig_between, width = 
 fig_between
 ```
 
-**Figure: Standard serum across plates (between plates, inter-assay).** The same standard serum was tested on each of the `r nrow(std)` plates. Levey–Jennings charts of (A) the regular-wash OD, (B) the urea-wash OD and (C) the avidity index (urea-wash OD ÷ regular-wash OD × 100) of the standard serum, in run order. ODs are the mean of the replicates that were read. Dark band, ±2 SD; light band, ±3 SD; grey line, mean of all plates; coloured line joins the plates in run order; plates outside ±2 SD are named and shown in magenta. Across plates, the CV was `r sprintf("%.0f", cv_pct(std$od_regular))`% for the regular-wash OD and `r sprintf("%.0f", cv_pct(std$od_urea))`% for the urea-wash OD. The two ODs rose and fell together (Pearson r = `r sprintf("%.2f", r_od)`), so their ratio varied less: avidity index mean `r sprintf("%.1f", std_m)`%, SD `r sprintf("%.1f", std_sd)`, CV `r sprintf("%.0f", cv_pct(std$avidity_mean))`%; `r n_within_2sd` of `r nrow(std)` plates were within ±2 SD and `r n_within_3sd` within ±3 SD. On plate `r lost_plate`, a strip was lost during washing; samples on that strip were re-run on later plates, and that plate's controls, including the standard serum, were evaluated from their remaining regular-wash replicate.
+**Figure: Standard serum across plates (between plates, inter-assay).** The same standard serum was tested on each of the `r nrow(std)` plates. Levey–Jennings charts of (A) the regular-wash OD, (B) the urea-wash OD and (C) the avidity index (urea-wash OD ÷ regular-wash OD × 100) of the standard serum, in run order. ODs are the mean of the replicates that were read. Dark band, ±2 SD; light band, ±3 SD; grey line, mean of all plates; coloured line joins the plates in run order; plates outside ±2 SD are named and shown in black. Across plates, the CV was `r sprintf("%.0f", cv_pct(std$od_regular))`% for the regular-wash OD and `r sprintf("%.0f", cv_pct(std$od_urea))`% for the urea-wash OD. The two ODs rose and fell together (Pearson r = `r sprintf("%.2f", r_od)`), so their ratio varied less: avidity index mean `r sprintf("%.1f", std_m)`%, SD `r sprintf("%.1f", std_sd)`, CV `r sprintf("%.0f", cv_pct(std$avidity_mean))`%; `r n_within_2sd` of `r nrow(std)` plates were within ±2 SD and `r n_within_3sd` within ±3 SD. On plate `r lost_plate`, a strip was lost during washing; samples on that strip were re-run on later plates, and that plate's controls, including the standard serum, were evaluated from their remaining regular-wash replicate.
 
 ## Supplementary Figure: Replicates of participant samples within a plate (within plates, intra-assay)
 
@@ -214,23 +214,23 @@ ba_cap <- 60   # y-axis limit; samples beyond it are drawn at the limit as trian
 rep_ba <- dplyr::mutate(rep_av, capped = abs(av_diff) > ba_cap, y = pmax(pmin(av_diff, ba_cap), -ba_cap))
 n_capped <- sum(rep_ba$capped)
 ba_lines <- tibble::tibble(y = c(ba_loa[2], ba_bias, ba_loa[1]),
-                           lab = minus(sprintf(c("Upper limit\n%.1f", "Mean\n%.1f", "Lower limit\n%.1f"), c(ba_loa[2], ba_bias, ba_loa[1]))))
+                           lab = c("Upper limit", "Mean", "Lower limit"))
 wp_B <- ggplot(rep_ba, aes(av_avg, y)) +
   geom_vline(xintercept = thr_high, linetype = 3, colour = col_ref) +
   annotate("text", x = thr_high + 1, y = -ba_cap, label = paste0(thr_high, "% high-avidity threshold"), hjust = 0, vjust = 0, size = 2.7, colour = col_ref) +
   geom_hline(data = ba_lines, aes(yintercept = y), linetype = c(2, 1, 2), colour = col_ref, linewidth = 0.4) +
   geom_point(data = dplyr::filter(rep_ba, !discordant), aes(shape = capped), size = 1, colour = "grey40", alpha = 0.55) +
   geom_point(data = dplyr::filter(rep_ba, discordant), aes(shape = capped), size = 1.4, colour = col_flag) +
-  geom_text(data = ba_lines, aes(x = Inf, y = y, label = lab), hjust = -0.08, size = 2.6, lineheight = 0.9,
+  geom_text(data = ba_lines, aes(x = Inf, y = y, label = lab), hjust = -0.08, size = 2.6,
             colour = col_ref, inherit.aes = FALSE) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
-  scale_y_continuous(limits = c(-ba_cap, ba_cap)) +
+  scale_y_continuous(limits = c(-ba_cap, ba_cap), labels = minus) +
   coord_cartesian(clip = "off") +
   labs(title = "B   Avidity index: agreement between replicates",
        subtitle = minus(sprintf("Mean difference %.1f points\n95%% limits of agreement %.1f to %.1f points", ba_bias, ba_loa[1], ba_loa[2])),
        x = "Mean avidity index of replicates 1 and 2 (%)",
        y = "Difference between replicates (points)") +
-  theme_av + theme(plot.margin = margin(5, 62, 5, 5), plot.subtitle = element_text(size = 9))
+  theme_av + theme(plot.margin = margin(5, 48, 5, 5), plot.subtitle = element_text(size = 9))
 
 cls_lab <- sprintf(c("Low\n(<%d%%)", "High\n(\u2265%d%%)"), thr_high, thr_high)
 cls <- function(x) factor(ifelse(x, cls_lab[2], cls_lab[1]), levels = cls_lab)
@@ -240,14 +240,15 @@ tab2 <- dplyr::count(rep_av, r1 = cls(high_1), r2 = cls(high_2), .drop = FALSE) 
 wp_C <- ggplot(tab2, aes(r1, r2)) +
   geom_tile(aes(fill = agree), colour = "grey70", linewidth = 0.4) +
   geom_text(aes(label = lab, colour = agree), size = 3.1, lineheight = 0.9) +
-  scale_fill_manual(values = c(`TRUE` = col_agree, `FALSE` = scales::alpha(col_flag, 0.15))) +
-  scale_colour_manual(values = c(`TRUE` = "grey10", `FALSE` = col_flag)) +
+  scale_fill_manual(values = c(`TRUE` = col_agree, `FALSE` = col_disagree)) +
+  scale_colour_manual(values = c(`TRUE` = "grey10", `FALSE` = "black")) +
   scale_x_discrete(position = "top", expand = c(0, 0)) + scale_y_discrete(limits = rev, expand = c(0, 0)) +   # low first on both axes, agreement on the diagonal
   labs(title = "C   Avidity index: high/low agreement",
        subtitle = sprintf("%d%% high-avidity threshold: agreement %.1f%%\nSpecific agreement: high %.1f%%, low %.1f%%", thr_high, agree_pct, sa_high, sa_low),
        x = "Replicate 1", y = "Replicate 2") +
   theme_av + theme(panel.grid.major.y = element_blank(),
-                   axis.ticks = element_blank(), plot.subtitle = element_text(size = 9))
+                   axis.ticks = element_blank(), plot.subtitle = element_text(size = 9),
+                   axis.text.y = element_text(angle = 90, hjust = 0.5))
 
 fig_within <- cowplot::plot_grid(
   wp_A,
@@ -257,7 +258,7 @@ ggsave(file.path(outdir, "supp_assay_within_plates.png"), fig_within, width = 7.
 fig_within
 ```
 
-**Figure: Replicates of participant samples within a plate (within plates, intra-assay).** Each participant sample was tested in two replicate wells (replicate 1 and replicate 2) on the same plate for each wash; the reported avidity index is the mean urea-wash OD of the two replicates ÷ their mean regular-wash OD × 100. (A) Coefficient of variation (CV) between the ODs of replicates 1 and 2: median (point) and interquartile range (line) over the participant samples on each plate. Over all samples, the median CV was `r sprintf("%.1f", median(part$cv_regular, na.rm = TRUE))`% for the regular wash (n = `r sum(!is.na(part$cv_regular))`) and `r sprintf("%.1f", median(part$cv_urea, na.rm = TRUE))`% for the urea wash (n = `r sum(!is.na(part$cv_urea))`); dashed line, `r cv_ref`%. (B) Bland–Altman plot of the avidity index of replicate 1 minus that of replicate 2, against their mean, for the `r nrow(rep_av)` samples with both replicates: mean difference `r minus(sprintf("%.1f", ba_bias))` points, 95% limits of agreement `r minus(sprintf("%.1f", ba_loa[1]))` to `r minus(sprintf("%.1f", ba_loa[2]))` points. Magenta, samples whose replicates fell on opposite sides of the 50% high-avidity threshold (n = `r sum(rep_av$discordant)`)`r if (n_capped > 0) sprintf("; triangles, %d sample%s with a difference beyond ±%d points, drawn at the axis limit", n_capped, ifelse(n_capped > 1, "s", ""), ba_cap)`. (C) Avidity class of replicates 1 and 2 at the 50% high-avidity threshold (low, <50%; high, ≥50%); grey cells, same class; magenta cells, different class. Overall agreement is the share of samples whose replicates were in the same class; specific agreement for high (or low) is the share of high (or low) replicate calls that the other replicate matched. Panels B and C compare the avidity indices of single replicates; the reported avidity index combines both replicates, which reduces measurement error, so these panels give a conservative view of its precision.
+**Figure: Replicates of participant samples within a plate (within plates, intra-assay).** Each participant sample was tested in two replicate wells (replicate 1 and replicate 2) on the same plate for each wash; the reported avidity index is the mean urea-wash OD of the two replicates ÷ their mean regular-wash OD × 100. (A) Coefficient of variation (CV) between the ODs of replicates 1 and 2: median (point) and interquartile range (line) over the participant samples on each plate. Over all samples, the median CV was `r sprintf("%.1f", median(part$cv_regular, na.rm = TRUE))`% for the regular wash (n = `r sum(!is.na(part$cv_regular))`) and `r sprintf("%.1f", median(part$cv_urea, na.rm = TRUE))`% for the urea wash (n = `r sum(!is.na(part$cv_urea))`); dashed line, `r cv_ref`%. (B) Bland–Altman plot of the avidity index of replicate 1 minus that of replicate 2, against their mean, for the `r nrow(rep_av)` samples with both replicates: mean difference `r minus(sprintf("%.1f", ba_bias))` points, 95% limits of agreement `r minus(sprintf("%.1f", ba_loa[1]))` to `r minus(sprintf("%.1f", ba_loa[2]))` points. Black, samples whose replicates fell on opposite sides of the 50% high-avidity threshold (n = `r sum(rep_av$discordant)`)`r if (n_capped > 0) sprintf("; triangles, %d sample%s with a difference beyond ±%d points, drawn at the axis limit", n_capped, ifelse(n_capped > 1, "s", ""), ba_cap)`. (C) Avidity class of replicates 1 and 2 at the 50% high-avidity threshold (low, <50%; high, ≥50%); light grey cells, same class; dark grey cells, different class. Overall agreement is the share of samples whose replicates were in the same class; specific agreement for high (or low) is the share of high (or low) replicate calls that the other replicate matched. Panels B and C compare the avidity indices of single replicates; the reported avidity index combines both replicates, which reduces measurement error, so these panels give a conservative view of its precision.
 
 
 ```{r assay-variability-table}
