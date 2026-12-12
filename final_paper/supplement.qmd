@@ -314,6 +314,53 @@ save_as_docx(ft_assay, path = file.path(outdir, "supp_assay_variability.docx"))
 ft_assay
 ```
 
+# Supplementary Figure: Wantai ELISA OD and Luminex IgG MFI at baseline
+
+```{r od-mfi, fig.width=7.5, fig.height=4.6}
+
+# all avidity-tested IgG-positive participants: regular-wash OD of the baseline avidity run (at the
+# run's dilution) vs Luminex log10 MFI; one panel per dilution; above ULOQ as open triangles (as in the
+# MFI vs viral load figure)
+od_mfi <- tab1_dat |>
+  dplyr::filter(!is.na(wantai_od_v1), !is.na(logmean_mfi_t1)) |>
+  dplyr::mutate(grp = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+                rng = factor(ifelse(above_uloq %in% TRUE, "Above Luminex ULOQ", "Within Luminex range"),
+                             levels = c("Within Luminex range", "Above Luminex ULOQ")))
+rho_min_n <- 10   # rho shown only for dilutions with at least this many samples
+sp_rho <- function(x, y) unname(cor(x, y, method = "spearman"))
+dil_lab <- od_mfi |>
+  dplyr::group_by(wantai_od_dilution_v1) |>
+  dplyr::summarise(n = dplyr::n(), rho = sp_rho(wantai_od_v1, logmean_mfi_t1), .groups = "drop") |>
+  dplyr::mutate(lab = ifelse(n >= rho_min_n,
+                             sprintf("1:%d (n = %d, ρ = %s)", wantai_od_dilution_v1, n, minus(sprintf("%.2f", rho))),
+                             sprintf("1:%d (n = %d)", wantai_od_dilution_v1, n)))
+od_mfi <- dplyr::left_join(od_mfi, dplyr::select(dil_lab, wantai_od_dilution_v1, lab), by = "wantai_od_dilution_v1") |>
+  dplyr::mutate(lab = factor(lab, levels = dil_lab$lab))
+
+# caption values
+n_odm    <- nrow(od_mfi); n_uloq <- sum(od_mfi$rng == "Above Luminex ULOQ")
+n_dil_main <- dil_lab$n[dil_lab$n >= rho_min_n]; rho_main <- dil_lab$rho[dil_lab$n >= rho_min_n]
+
+fig_od_mfi <- ggplot(od_mfi, aes(wantai_od_v1, logmean_mfi_t1, colour = grp, shape = rng)) +
+  geom_point(size = 1.6, alpha = 0.75, stroke = 0.6) +
+  scale_shape_manual(values = c("Within Luminex range" = 16, "Above Luminex ULOQ" = 2), name = NULL) +
+  scale_colour_manual(values = c("HEV-Confirmed Case" = col_case, "HEV-Negative Case" = col_tn),
+                      labels = c(sprintf("Confirmed cases (n = %d)", sum(od_mfi$grp == "HEV-Confirmed Case")),
+                                 sprintf("Test-negatives (n = %d)", sum(od_mfi$grp == "HEV-Negative Case"))),
+                      name = NULL) +
+  facet_wrap(~ lab, nrow = 2) +
+  scale_x_continuous(breaks = c(0.5, 1.5, 2.5)) +
+  labs(x = "Wantai IgG ELISA OD (regular wash, baseline avidity run)",
+       y = expression("Luminex IgG (log"[10]*" MFI)")) +
+  theme_bw(base_size = 9) +
+  theme(panel.grid.minor = element_blank(), strip.text = element_text(size = 7),
+        strip.background = element_rect(fill = "grey95"), legend.position = "bottom")
+ggsave(file.path(outdir, "supp_od_mfi.png"), fig_od_mfi, width = 7.5, height = 4.6, dpi = 300, bg = "white")
+fig_od_mfi
+```
+
+**Figure: Wantai IgG ELISA OD and Luminex IgG MFI at baseline, by sample dilution.** Each point is one of the `r n_odm` anti-HEV IgG-positive participants with a baseline avidity measurement: baseline Luminex anti-ORF2 IgG (log~10~ MFI, 1:1000) against the regular-wash optical density (OD; mean of duplicates) of the same sample in the baseline avidity ELISA. Each sample was run at a single dilution, chosen to bring its OD into the assay's working range (0.5–2.7); panels show one dilution each, with the number of samples and the Spearman correlation (ρ) for dilutions with at least `r rho_min_n` samples. Open triangles: the `r n_uloq` samples above the Luminex upper limit of quantification (MFI saturated). Within dilutions with at least `r rho_min_n` samples (`r min(n_dil_main)`–`r max(n_dil_main)` samples each), ρ ranged from `r minus(sprintf("%.2f", min(rho_main)))` to `r sprintf("%.2f", max(rho_main))`. ODs are comparable only within a panel.
+
 # Supplementary Figure & Table: Causal structure and identification
 
 The estimand is the total effect of prior HEV infection on the **observed outcome; an ascertained (PCR/IgM-confirmed) case**. Prior infection is unobserved, though measured avidity may be a specific, but insensitive marker. The outcome we can measure is an *ascertained case*, not the true current infection. Prior immunity is on the causal path to ascertainment, since it clears virus, so we split the two.
