@@ -554,7 +554,70 @@ ft_wt_c
 
 ```
 
-# Supplementary Table: Protection across avidity thresholds
+# Supplementary Figure & Table: Avidity distribution and protection across avidity thresholds
+
+```{r avidity-distribution, fig.width=7.5, fig.height=6.5}
+
+# analytic population, IgG-positive with a baseline avidity (the participants the cutoff classifies);
+# observed counts, 5-point bins [k, k+5), 100 in the last bin (as in Figure 1A)
+lit_range <- c(40, 60)   # range of published high-avidity definitions
+av_dist <- analytic |>
+  dplyr::filter(baseline_igg_result == "Positive", !is.na(avidity_mean_v1)) |>
+  dplyr::mutate(grp = factor(case, levels = c("HEV-Confirmed Case", "HEV-Negative Case")),
+                high = avidity_mean_v1 >= thr_high)
+dist_bins <- av_dist |>
+  dplyr::mutate(xmid = floor(pmin(avidity_mean_v1, 99.999) / 5) * 5 + 2.5) |>
+  dplyr::count(grp, xmid)
+n_grp  <- table(av_dist$grp)
+n_high <- table(av_dist$grp, av_dist$high)[, "TRUE"]
+n_mid  <- table(av_dist$grp, av_dist$avidity_mean_v1 >= lit_range[1] & av_dist$avidity_mean_v1 < lit_range[2])[, "TRUE"]
+med_av <- tapply(av_dist$avidity_mean_v1, av_dist$grp, median)
+ymax_d <- max(dist_bins$n)
+
+fig_dist <- ggplot(dist_bins, aes(xmid, n, fill = grp)) +
+  annotate("rect", xmin = lit_range[1], xmax = lit_range[2], ymin = -Inf, ymax = Inf, fill = "grey90") +
+  geom_col(width = 5, position = "identity", alpha = 0.4, colour = NA) +
+  geom_vline(xintercept = thr_high, linetype = 2, colour = "grey30") +
+  annotate("text", x = thr_high + 1, y = ymax_d, label = paste0(thr_high, "% high-avidity threshold"),
+           hjust = 0, vjust = 1, size = 3, colour = "grey30") +
+  annotate("text", x = lit_range[1] + 0.7, y = ymax_d,
+           label = sprintf("Published\ndefinitions\n(%d–%d%%)", lit_range[1], lit_range[2]),
+           hjust = 0, vjust = 1, size = 2.7, colour = "grey40", lineheight = 0.9) +
+  scale_fill_manual(values = c("HEV-Confirmed Case" = col_case, "HEV-Negative Case" = col_tn),
+                    labels = c(sprintf("Confirmed cases (n = %d)", n_grp[1]), sprintf("Test-negatives (n = %d)", n_grp[2])),
+                    name = NULL) +
+  scale_x_continuous(breaks = seq(0, 100, 10), limits = c(0, 100), expand = expansion(add = 1)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(title = "A   Baseline avidity of IgG-positive participants", x = "Baseline IgG avidity index (%)", y = "Participants, n") +
+  theme_bw(base_size = 10) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        plot.title = element_text(size = 10, face = "bold"), plot.title.position = "plot",
+        legend.position = c(0.98, 0.95), legend.justification = c(1, 1),
+        legend.background = element_rect(fill = alpha("white", 0.8), colour = NA))
+
+# protection (1 - aOR, 95% CI) at each cutoff, from threshold_sweep (01_models.R); same x-axis
+sweep_ok <- dplyr::filter(threshold_sweep, !is.na(protection))
+prot_at  <- function(cut) 100 * sweep_ok$protection[sweep_ok$cutoff == cut]
+prot_lit <- range(100 * sweep_ok$protection[sweep_ok$cutoff >= lit_range[1] & sweep_ok$cutoff <= lit_range[2]])
+fig_prot <- ggplot(sweep_ok, aes(cutoff, 100 * protection)) +
+  annotate("rect", xmin = lit_range[1], xmax = lit_range[2], ymin = -Inf, ymax = Inf, fill = "grey90") +
+  geom_vline(xintercept = thr_high, linetype = 2, colour = "grey30") +
+  geom_pointrange(aes(ymin = 100 * prot_lo, ymax = 100 * prot_hi), colour = col_high, size = 0.25, linewidth = 0.5) +
+  geom_point(data = dplyr::filter(sweep_ok, cutoff == thr_high), colour = col_high, size = 2.6) +
+  scale_x_continuous(breaks = seq(0, 100, 10), limits = c(0, 100), expand = expansion(add = 1)) +
+  scale_y_continuous(limits = c(NA, 100)) +
+  labs(title = "B   Protection by avidity cutoff", x = "Avidity index cutoff for high avidity (%)",
+       y = "Protection, % (1 \u2212 aOR)") +
+  theme_bw(base_size = 10) +
+  theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+        plot.title = element_text(size = 10, face = "bold"), plot.title.position = "plot")
+
+fig_thr <- cowplot::plot_grid(fig_dist, fig_prot, ncol = 1, align = "v", axis = "lr", rel_heights = c(1, 0.9))
+ggsave(file.path(outdir, "supp_avidity_distribution.png"), fig_thr, width = 7.5, height = 6.5, dpi = 300, bg = "white")
+fig_thr
+```
+
+**Figure: Baseline avidity and protection by avidity cutoff.** (A) Distribution of the baseline IgG avidity index among the `r sum(n_grp)` IgG-positive participants in the analytic population (unvaccinated, presenting within 30 days of symptom onset) with a baseline avidity: `r n_grp[1]` confirmed cases and `r n_grp[2]` test-negatives. Bars show observed counts in 5-point bins; bars are semi-transparent, so overlapping counts appear as a blend of both colours. Test-negatives are an age-stratified sample of IgG-positive test-negatives, shown unweighted (Figure 1A shows weighted counts for all enrolled participants with an IgG result, including IgG-negatives). Median avidity index was `r sprintf("%.0f", med_av[1])`% among confirmed cases and `r sprintf("%.0f", med_av[2])`% among test-negatives; `r n_high[1]` of `r n_grp[1]` cases (`r sprintf("%.0f", 100 * n_high[1] / n_grp[1])`%) and `r n_high[2]` of `r n_grp[2]` test-negatives (`r sprintf("%.0f", 100 * n_high[2] / n_grp[2])`%) were at or above `r thr_high`%, and `r n_mid[1]` cases and `r n_mid[2]` test-negatives were ≥`r lit_range[1]`% and <`r lit_range[2]`%. (B) Protection (1 − adjusted odds ratio) against confirmed HEV disease, with 95% CI, when high avidity is defined at each cutoff from `r min(sweep_ok$cutoff)`% to `r max(sweep_ok$cutoff)`% (weighted, spline-adjusted model in the same population; Supplementary Table below); larger point, `r thr_high`%. Protection was `r sprintf("%.0f", prot_lit[1])`–`r sprintf("%.0f", prot_lit[2])`% for cutoffs from `r lit_range[1]`% to `r lit_range[2]`% and `r sprintf("%.0f", prot_at(thr_high))`% at `r thr_high`%. In both panels: dashed line, `r thr_high`% high-avidity threshold; grey band, `r lit_range[1]`–`r lit_range[2]`%, the range of high-avidity definitions used in previous studies. The `r thr_high`% cutoff was chosen where protection levelled off.
 
 ```{r threshold-sweep}
 
@@ -571,7 +634,7 @@ ft_sweep
 
 ```
 
-Each row is a separate weighted, spline-adjusted model at a different avidity cutoff. The population is fixed; only the high/low classification moves, so the reference group changes at every step. Therefore, this illustrates threshold robustness, not a dose-response. In the weighted analysis, protection is high across every threshold (82-95% from a 15% to a 90% cutoff), peaking near the pre-specified 50% cutoff, so the finding does not depend on the threshold.
+Each row is a separate weighted, spline-adjusted model at a different avidity cutoff. The population is fixed; only the high/low classification moves, so the reference group changes at every step. Therefore, this illustrates threshold robustness, not a dose-response. In the weighted analysis, protection is high across every threshold (`r sprintf("%.0f–%.0f", 100 * min(sweep_ok$protection), 100 * max(sweep_ok$protection))`% from a `r min(sweep_ok$cutoff)`% to a `r max(sweep_ok$cutoff)`% cutoff), and the 50% cutoff was chosen where protection levelled off, within the 40–60% range used in previous studies.
 
 # Supplementary Figure: Anti-HEV IgG levels (Luminex MFI) and viral load
 
