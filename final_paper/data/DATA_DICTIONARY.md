@@ -30,7 +30,7 @@ De-identified data used for HEV IgG avidity analyses.
 | 20 | `case_altresult` | numeric | U/L | Alanine aminotransferase (ALT). |
 | 21 | `case_bilirb` | numeric | mg/dL | Total bilirubin. |
 | 22 | `delay_to_care` | numeric | days | Days from symptom onset to baseline/clinical presentation (baseline − onset). |
-| 23 | `delay_to_fup` | numeric | days | Days from symptom onset to the follow-up visit (follow-up − onset). Used for avidity-maturation timing. |
+| 23 | `delay_to_fup` | numeric | days | Days from symptom onset to the follow-up visit (follow-up − onset). Used for avidity-maturation timing. `NA` if either date is missing; five impossible negative values (about −732,000 days, probably from an invalid date) are also set to `NA`. |
 | 24 | `delay_bin` | factor | `0-5 days`,`6-30 days`,`31-100 days` | Binned `delay_to_care`. |
 | 25 | `logmean_mfi_t1` | numeric | log10 MFI | Baseline IgG concentration on the log10 scale (Luminex median fluorescence intensity, ORF2 Wantai, 1/1000). |
 | 26 | `above_uloq` | logical | `TRUE`/`FALSE`/`NA` | Baseline IgG MFI is above the plate's upper limit of quantification (assay saturated). From the Luminex standard-curve; `NA` if the sample has no standard-curve record. |
