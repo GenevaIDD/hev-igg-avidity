@@ -1,11 +1,11 @@
 # =============================================================================
-# 02_figures.R  —  Figure 1 + supplementary figures
+# 02_figures.R  —  Figure 2 + supplementary figures
 # =============================================================================
 #
 # Sourced AFTER 00_prep.R and 01_models.R. Builds each panel as a standalone
 # ggplot object.
 #
-#   MAIN Figure 1 (figure_1)
+#   MAIN Figure 2 (figure_2)
 #     A    back-to-back avidity histogram (cases up / test-negatives down, weighted)
 #     B    reinfection fraction vs age, logistic fit + CI
 #     C-E  severity markers (viral load / ALT / bilirubin) by avidity
@@ -30,7 +30,7 @@ outdir <- here::here("final_paper/outputs")
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 
 # =============================================================================
-# MAIN Figure 1
+# MAIN Figure 2
 # =============================================================================
 
 # ---- Panel A — back-to-back avidity histogram (weighted) --------------------
@@ -152,7 +152,9 @@ fig_severity <- ggplot(sev_long, aes(avid, val)) +
   geom_text(data = floor_df, aes(x = 1.5, y = vl_floor / 2.9,
                                  label = sprintf("Below LoD\n(not detected: plotted at %g IU/mL)", vl_floor)),
             size = 2.2, lineheight = 0.85, colour = "grey35", inherit.aes = FALSE) +
-  geom_jitter(aes(colour = inf), width = 0.18, height = 0, size = 1.4, alpha = 0.8) +
+  # seeded so point positions are identical on every render
+  geom_point(aes(colour = inf), size = 1.4, alpha = 0.8,
+             position = position_jitter(width = 0.18, height = 0, seed = 20221231)) +
   geom_crossbar(data = dplyr::filter(sev_med, which == "All confirmed"),
                 aes(x = avid, y = m, ymin = m, ymax = m, linetype = which),
                 width = 0.65, colour = "grey40", linewidth = 0.35, inherit.aes = FALSE) +
@@ -180,12 +182,12 @@ fig_severity <- fig_severity +
   geom_text(data = tag_df, aes(x = -Inf, y = Inf, label = lab),
             hjust = -0.6, vjust = 1.3, fontface = "bold", size = 4.2, inherit.aes = FALSE)
 
-# ---- Assemble main Figure 1 (A + B on top, C-E below) -----------------------
-figure_1 <- plot_grid(
+# ---- Assemble main Figure 2 (A + B on top, C-E below) -----------------------
+figure_2 <- plot_grid(
   plot_grid(panel_A, panel_B, nrow = 1, labels = c("A", "B")),
   fig_severity,
   ncol = 1, rel_heights = c(1, 0.9))
-ggsave(file.path(outdir, "figure_1.png"), figure_1, width = 12, height = 8, dpi = 300)
+ggsave(file.path(outdir, "figure_2.png"), figure_2, width = 12, height = 8, dpi = 300)
 
 # =============================================================================
 # SUPPLEMENT figures
@@ -269,4 +271,4 @@ mfi_vl <- ggplot(mfi_vl_dat,
         legend.title = element_text(size = 9))
 ggsave(file.path(outdir, "supp_mfi_viral_load_final.png"), mfi_vl, width = 8.2, height = 6, dpi = 300)
 
-message("02_figures.R: wrote figure_1.png + supp_immune_landscape.pdf + supp_mfi_viral_load_final.png")
+message("02_figures.R: wrote figure_2.png + supp_immune_landscape.png + supp_mfi_viral_load_final.png")
