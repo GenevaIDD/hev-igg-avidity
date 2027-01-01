@@ -106,12 +106,12 @@ svy_analytic <- svydesign(ids = ~1, weights = ~w, data = analytic)
 # is no real overdispersion — but it mixes two CI methods, so we avoid it.)
 svy_unwt <- svydesign(ids = ~1, weights = ~1, data = analytic)
 
-# Primary: design weights, age as a natural cubic spline (3 df).
-fit_protect_w      <- svyglm(is_case ~ high_avidity + ns(age, 3) + id_sex + delay_to_care,
+# Primary: design weights, age as a natural cubic spline (4 df).
+fit_protect_w      <- svyglm(is_case ~ high_avidity + ns(age, 4) + id_sex + delay_to_care,
                              design = svy_analytic, family = quasibinomial())
 
-# Sensitivity 1: unweighted, same spline (weighting is conservative — pulls to null).
-fit_protect_unw    <- svyglm(is_case ~ high_avidity + ns(age, 3) + id_sex + delay_to_care,
+# Sensitivity 1: unweighted, same spline (the unweighted estimate is closer to the null).
+fit_protect_unw    <- svyglm(is_case ~ high_avidity + ns(age, 4) + id_sex + delay_to_care,
                              design = svy_unwt, family = quasibinomial())
 
 # Sensitivity 2: unweighted, age linear (matches a simpler linear-age specification).
@@ -120,20 +120,49 @@ fit_protect_linear <- svyglm(is_case ~ high_avidity + age + id_sex + delay_to_ca
 
 # Sensitivity 3: CASE DEFINITION — weighted primary spec, but cases restricted to
 # PCR-confirmed only (test-negatives unchanged). This drops the IgM-only cases,
-# whose status is most ambiguous; protection rises (98% vs 95%), so the primary
-# estimate is not driven by IgM-only case contamination — it is conservative.
+# whose status is most ambiguous. The association does not rely on them. The
+# restriction removes proportionally more prior-immune cases, so the higher
+# estimate is not read as bias removed (see the supplement).
 analytic_pcr <- analytic |>
   dplyr::filter(!(is_case == 1 & (is.na(pcr_pos_any) | pcr_pos_any != "Positive")))
 
-fit_protect_pcr <- svyglm(is_case ~ high_avidity + ns(age, 3) + id_sex + delay_to_care,
+fit_protect_pcr <- svyglm(is_case ~ high_avidity + ns(age, 4) + id_sex + delay_to_care,
                           design = svydesign(ids = ~1, weights = ~w, data = analytic_pcr),
                           family = quasibinomial())
 
-protect_primary  <- protection_from(fit_protect_w)   |> dplyr::mutate(model = "Weighted, ns(age,3)")
-protect_unw      <- protection_from(fit_protect_unw) |> dplyr::mutate(model = "Unweighted, ns(age,3)")
+protect_primary  <- protection_from(fit_protect_w)   |> dplyr::mutate(model = "Weighted, ns(age,4)")
+protect_unw      <- protection_from(fit_protect_unw) |> dplyr::mutate(model = "Unweighted, ns(age,4)")
 protect_linear   <- protection_from(fit_protect_linear) |> dplyr::mutate(model = "Unweighted, linear age")
 protect_pcr      <- protection_from(fit_protect_pcr) |> dplyr::mutate(model = "Weighted, PCR-confirmed cases only")
 protection_specs <- dplyr::bind_rows(protect_primary, protect_unw, protect_linear, protect_pcr)
+
+# Age specification of the primary model: where the spline knots sit, and how
+# its fit compares with other choices. ns(age, 4) places 3 interior knots at the
+# quartiles of age in the data it is fit to and boundary knots at the youngest
+# and oldest age (unweighted quantiles, as ns() computes them). Of the
+# specifications compared below (weighted model with age linear = 1 df, or a
+# natural spline with 2-5 df), 4 df has the lowest AIC and is used throughout.
+# AIC is the design-based AIC of Lumley & Scott (survey:::AIC.svyglm).
+age_knots <- list(interior = unname(attr(ns(analytic$age, 4), "knots")),
+                  boundary = attr(ns(analytic$age, 4), "Boundary.knots"))
+.age_fit <- function(k) {
+  age_term <- if (k == 1) "age" else sprintf("ns(age, %d)", k)
+  svyglm(as.formula(sprintf("is_case ~ high_avidity + %s + id_sex + delay_to_care", age_term)),
+         design = svy_analytic, family = quasibinomial())
+}
+age_fits <- lapply(1:5, .age_fit)
+age_fit_compare <- purrr::map_dfr(1:5, function(k) {
+  dplyr::mutate(protection_from(age_fits[[k]]), age_df = k,
+                aic = unname(AIC(age_fits[[k]])["AIC"]))
+})
+# Spline (4 df) against linear age: Rao-Scott working likelihood-ratio test.
+age_nonlin_p <- anova(age_fits[[1]], age_fits[[4]])$p
+stopifnot(isTRUE(all.equal(age_fit_compare$OR[4], protect_primary$OR)))
+# the text says the lowest-AIC specification is the one used (4 df)
+stopifnot(age_fit_compare$age_df[which.min(age_fit_compare$aic)] == 4)
+# the knots quoted in the text must be those of the fitted primary model
+stopifnot(isTRUE(all.equal(age_knots$interior,
+  unname(attr(model.frame(fit_protect_w)[["ns(age, 4)"]], "knots")))))
 
 # =============================================================================
 # 4. Threshold sweep — specificity check, NOT a dose-response
@@ -152,7 +181,7 @@ threshold_sweep <- purrr::map_dfr(sweep_cutoffs, function(cut) {
       TRUE ~ NA))
   des <- svydesign(ids = ~1, weights = ~w, data = d)
   fit <- tryCatch(
-    svyglm(is_case ~ high_i + ns(age, 3) + id_sex + delay_to_care,
+    svyglm(is_case ~ high_i + ns(age, 4) + id_sex + delay_to_care,
            design = des, family = quasibinomial()),
     error = function(e) NULL)
   if (is.null(fit) || !"high_iTRUE" %in% names(coef(fit)))
@@ -171,8 +200,9 @@ threshold_sweep <- purrr::map_dfr(sweep_cutoffs, function(cut) {
 # =============================================================================
 # s = P(marker positive | prior infection), estimated from IgG-positive
 # test-negative controls with a measured avidity: the proportion that are "mature".
-# One number, reported as a Discussion sentence. Specificity ~ 1, so the
-# resulting non-differential misclassification would bias protection toward the null.
+# One number, reported as a Discussion sentence. Misclassification is NOT
+# assumed non-differential: current infection affects measured avidity (see
+# 03_dag.R and section D of 04_reviewer_checks.R).
 
 controls_igg_pos <- dat |>
   dplyr::filter(case == "HEV-Negative Case", baseline_igg_result == "Positive",
@@ -201,9 +231,9 @@ fit_severity <- function(df, outcome_expr, label, population) {
   n_high <- sum(d$high_avidity_baseline == "High")
   # Guard: spline needs enough distinct ages / rows; fall back to linear age if thin.
   fit <- tryCatch(
-    lm(.y ~ high_avidity_baseline + ns(age, 3) + id_sex + delay_to_care, data = d),
+    lm(.y ~ high_avidity_baseline + ns(age, 4) + id_sex + delay_to_care, data = d),
     error = function(e) NULL)
-  spec <- "ns(age,3)"
+  spec <- "ns(age,4)"
   if (is.null(fit)) { fit <- lm(.y ~ high_avidity_baseline + age + id_sex + delay_to_care, data = d); spec <- "linear age" }
   term <- "high_avidity_baselineHigh"
   co <- coef(fit)[term]; ci <- suppressMessages(confint(fit))[term, ]
@@ -233,6 +263,15 @@ sev_all <- dat |>
                 log10_alt  = log10(case_altresult),
                 log10_bili = log10(case_bilirb + 1))
 
+# Accessor for the n quoted in prose, so a renamed label fails loudly instead of
+# rendering an empty string.
+sev_n_high <- function(outcome_label, population_label = "PCR+ (primary)") {
+  hit <- severity_results$n_high[severity_results$outcome == outcome_label &
+                                   severity_results$population == population_label]
+  stopifnot(length(hit) == 1L)
+  hit
+}
+
 severity_results <- dplyr::bind_rows(
   fit_severity(sev_pcr, log10_vl,   "log10 viral load",       "PCR+ (primary)"),
   fit_severity(sev_pcr, log10_alt,  "log10 ALT",              "PCR+ (primary)"),
@@ -256,10 +295,23 @@ prop_viremic <- viremia_dat |>
   dplyr::group_by(high_avidity_baseline) |>
   dplyr::summarize(n = dplyr::n(), viremic = sum(pcrpos), pct = 100 * viremic / n, .groups = "drop")
 
+# Presentation timing, to show the viremia difference is clearance and not late
+# presentation: median days from onset among high-avidity IgM-only cases and
+# among viremic cases. Quoted inline in paper_results.qmd.
+#
+# NOTE: like prop_viremic above, these use `viremia_dat`, which does NOT exclude
+# vaccinated participants (25 of 267; 5 of the 24 high-avidity aviremic cases).
+# The severity models above DO exclude them (`doses_effective < 1`), so the two
+# halves of this paragraph rest on different populations. Excluding them here
+# moves this median 5 -> 4 and prop_viremic 29.4/78.1% -> 32.1/77.1%.
+delay_med_high_igm <- median(viremia_dat$delay_to_care[
+  viremia_dat$high_avidity_baseline == "High" & viremia_dat$pcrpos == 0])
+delay_med_viremic  <- median(viremia_dat$delay_to_care[viremia_dat$pcrpos == 1])
+
 # Timing-adjusted (natural spline on days since onset); + a fuller age/sex model.
 fit_viremia_delay <- glm(pcrpos ~ high_avidity_baseline + ns(delay_to_care, 3),
                          data = viremia_dat, family = binomial())
-fit_viremia_full  <- glm(pcrpos ~ high_avidity_baseline + ns(delay_to_care, 3) + ns(age, 3) + id_sex,
+fit_viremia_full  <- glm(pcrpos ~ high_avidity_baseline + ns(delay_to_care, 3) + ns(age, 4) + id_sex,
                          data = viremia_dat, family = binomial())
 viremia_or <- function(fit) {
   co <- coef(fit)["high_avidity_baselineHigh"]; ci <- suppressMessages(confint.default(fit))["high_avidity_baselineHigh", ]
@@ -271,7 +323,7 @@ viremia_results <- dplyr::bind_rows(
   viremia_or(fit_viremia_full)  |> dplyr::mutate(model = "+ age, sex"))
 
 # =============================================================================
-# 7. Immune landscape by age among test-negatives (Fig 1 panel C)
+# 7. Immune landscape by age among test-negatives (supplementary seroprevalence-by-age figure)
 # =============================================================================
 # The public-health message: seroprevalence, mature immunity, and the susceptible
 # fraction by age. Seroprevalence is observed directly (every test-negative has an
@@ -375,7 +427,7 @@ fit_alt_handling <- function(ids, handling) {
   } else {                                   # "Treated as test-negative"
     d <- dplyr::mutate(d, is_case = ifelse(is_case == 1 & pat_id %in% ids, 0L, as.integer(is_case)))
   }
-  fit <- svyglm(is_case ~ high_avidity + ns(age, 3) + id_sex + delay_to_care,
+  fit <- svyglm(is_case ~ high_avidity + ns(age, 4) + id_sex + delay_to_care,
                 design = svydesign(ids = ~1, weights = ~w, data = d), family = quasibinomial())
   protection_from(fit) |> dplyr::mutate(n_case = sum(d$is_case == 1), n_ctrl = sum(d$is_case == 0))
 }

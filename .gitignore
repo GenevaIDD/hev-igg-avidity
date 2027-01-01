@@ -8,4 +8,6 @@
 .rds
 final_paper/outputs/
 final_paper/*.html
+final_paper/*.docx
+final_paper/*_files/
 R/
